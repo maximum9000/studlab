@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Union Converter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* VOICE: exact, calm engineering tool; a datasheet for a binary format
+   IDEA: an engineering datasheet / spec sheet for the .rbxm chunk stream
+   PICTURE: the working converter itself, with a chunk strip showing each file's anatomy
+   COLOUR and TYPE: cobalt title strip, white, pale blue zones; Space Grotesk 600 + Inter
+   LAYOUT: strip, then queue (left) and properties (right) ending together; stacks under 860px */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0f1a,#e7ebf7);--mute:light-dark(#5a6375,#97a0b6);--zone:light-dark(#eef2ff,#121831);--line:light-dark(#d5dcf2,#232b4a);--co:#1240e0;--co2:light-dark(#1240e0,#7d9bff);--ok:light-dark(#0b7a43,#4fd18b);--bad:light-dark(#b3261e,#ff8a80);--lz:light-dark(#1240e0,#5b7cff);--zs:light-dark(#8a2be2,#c08bff);--raw:light-dark(#9aa6c4,#4a557a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;margin:0;text-wrap:balance}
+.band{padding:clamp(20px,3vw,40px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+button,input,select{font:inherit;color:inherit}:focus-visible{outline:2px solid var(--co2);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.strip{background:var(--co);color:#fff;padding-block:22px 20px}
+.strip h1{font-size:clamp(30px,4vw,44px);line-height:1.05}
+.strip p{margin:6px 0 0;max-width:68ch;color:#dbe4ff}
+.strip .meta{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:14px;font-size:13px;color:#c3d0ff}
+.strip .meta b{color:#fff;font-weight:600}
+</style>
+<header class="band strip"><div class="wrap">
+  <h1>PartOperationAsset → UnionOperation</h1>
+  <p>Drop in the .rbxm you exported from a PartOperationAsset and get back a UnionOperation model you can insert into Studio. Everything runs in this page; your files never leave the browser.</p>
+  <div class="meta"><span><b>Reads</b> LZ4, Zstandard and uncompressed chunks</span><span><b>Keeps</b> MeshData and ChildData byte-for-byte</span><span><b>Writes</b> binary .rbxm, format v0</span></div>
+</div></header>
+
+<style>
+.tool{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:24px;align-items:stretch}
+@media(max-width:860px){.tool{grid-template-columns:minmax(0,1fr)}}
+.panel{border:1px solid var(--line);border-radius:10px;background:var(--bg);display:flex;flex-direction:column}
+.ph{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.ph h2{font-size:20px}.ph small{color:var(--mute);font-size:13px}
+.drop{margin:16px 18px 0;border:2px dashed var(--line);border-radius:10px;background:var(--zone);padding:26px 18px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--co2);background:light-dark(#dfe7ff,#18214a)}
+.drop strong{display:block;font-family:"Space Grotesk",sans-serif;font-size:20px}
+.drop span{color:var(--mute);font-size:14px}
+.drop input{position:absolute;width:1px;height:1px;opacity:0}
+.queue{list-style:none;margin:0;padding:8px 18px 4px;flex:1}
+.empty{color:var(--mute);font-size:14px;padding:18px 0 10px}
+.item{border-bottom:1px solid var(--line);padding:14px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px}
+.item:last-child{border-bottom:0}
+.item h3{font-size:17px;overflow-wrap:anywhere}.item .src{color:var(--mute);font-size:13px;overflow-wrap:anywhere}
+.item .x{border:0;background:none;color:var(--mute);width:44px;height:44px;border-radius:8px;cursor:pointer;font-size:20px;grid-row:span 2}
+.item .x:hover{background:var(--zone);color:var(--ink)}
+.facts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;color:var(--mute)}
+.facts b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.err{grid-column:1/-1;color:var(--bad);font-size:14px}
+.warn{grid-column:1/-1;color:light-dark(#8a5a00,#ffc66b);font-size:13px}
+.bar{grid-column:1/-1;display:flex;height:14px;border-radius:3px;overflow:hidden;gap:1px;background:var(--line)}
+.bar i{display:block;min-width:3px}
+.bar .lz4{background:var(--lz)}.bar .zstd{background:var(--zs)}.bar .none{background:var(--raw)}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute);padding:0 18px 14px}
+.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+</style>
+<main class="band"><div class="wrap tool">
+  <section class="panel" aria-labelledby="qh">
+    <div class="ph"><h2 id="qh">Files</h2><small id="qcount">none loaded</small></div>
+    <label class="drop" id="drop">
+      <input type="file" id="pick" accept=".rbxm" multiple>
+      <strong>Drop PartOperationAsset .rbxm files</strong>
+      <span>or click to choose; several at once is fine</span>
+    </label>
+    <ul class="queue" id="queue"><li class="empty">No files yet. Each file you add is read straight away, so problems show up here before you convert.</li></ul>
+    <div class="key" id="key" hidden><span><i style="background:var(--lz)"></i>LZ4 chunk</span><span><i style="background:var(--zs)"></i>Zstandard chunk</span><span><i style="background:var(--raw)"></i>uncompressed chunk</span><span>width = decoded bytes</span></div>
+  </section>
+
+<style>
+form{padding:6px 18px 18px;display:grid;gap:14px;flex:1}
+.f label,.f legend{display:block;font-size:13px;font-weight:600;margin-bottom:5px}
+.f .hint{font-size:13px;color:var(--mute);margin:4px 0 0}
+fieldset{border:0;margin:0;padding:0}
+input[type=text],input[type=number],select{width:100%;height:44px;border:1px solid var(--line);border-radius:8px;background:var(--zone);padding:0 10px;font-size:16px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.three span{position:relative;display:block}.three em{position:absolute;left:10px;top:12px;font-style:normal;font-size:13px;color:var(--mute);pointer-events:none}
+.three input{padding-left:26px;text-align:right;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.col{display:flex;gap:10px;align-items:center}
+.col input[type=color]{width:56px;height:44px;border:1px solid var(--line);border-radius:8px;background:var(--zone);padding:4px;flex:none}
+.col output{font-variant-numeric:tabular-nums;font-size:14px;color:var(--mute)}
+input[type=range]{width:100%;accent-color:var(--co2);height:44px}
+.checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px}
+.checks label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;font-weight:500;margin:0;cursor:pointer}
+.checks input{width:20px;height:20px;accent-color:var(--co2)}
+.go{border-top:1px solid var(--line);padding:16px 18px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.btn{height:48px;padding:0 22px;border-radius:8px;border:0;background:var(--co);color:#fff;font-weight:600;font-size:16px;cursor:pointer}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.ghost{background:none;border:1px solid var(--line);color:var(--ink);height:48px;padding:0 16px;border-radius:8px;cursor:pointer;font-size:15px}
+#status{font-size:14px;color:var(--mute);flex:1 1 200px}#status.ok{color:var(--ok)}#status.bad{color:var(--bad)}
+</style>
+  <section class="panel" aria-labelledby="ph">
+    <div class="ph"><h2 id="ph">Union properties</h2><small>applied to every file</small></div>
+    <form id="opts" autocomplete="off">
+      <div class="f"><label for="name">Name</label><input type="text" id="name" placeholder="Keep each file's own Name"><p class="hint">Leave empty to keep the name stored in each asset.</p></div>
+      <fieldset class="f"><legend>Size and InitialSize (studs)</legend>
+        <div class="three"><span><em>X</em><input type="number" id="sx" step="any" value="1" aria-label="Size X"></span><span><em>Y</em><input type="number" id="sy" step="any" value="2.5" aria-label="Size Y"></span><span><em>Z</em><input type="number" id="sz" step="any" value="2.5" aria-label="Size Z"></span></div>
+        <div class="checks" style="grid-template-columns:1fr"><label><input type="checkbox" id="usefile" checked>Use the file's size when it has one</label></div>
+      </fieldset>
+      <div class="two">
+        <div class="f"><label for="color">Color</label><div class="col"><input type="color" id="color" value="#a3a2a5"><output id="colorv">163, 162, 165</output></div></div>
+        <div class="f"><label for="material">Material</label><select id="material"></select></div>
+      </div>
+      <div class="f"><label for="tr">Transparency <output id="trv">0</output></label><input type="range" id="tr" min="0" max="1" step="0.05" value="0"></div>
+      <div class="two">
+        <div class="f"><label for="cf">CollisionFidelity</label><select id="cf"><option value="0">Default</option><option value="1">Hull</option><option value="2">Box</option><option value="3">PreciseConvexDecomposition</option></select></div>
+        <div class="f"><label for="rf">RenderFidelity</label><select id="rf"><option value="0">Automatic</option><option value="1" selected>Precise</option><option value="2">Performance</option></select></div>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" id="anch" checked>Anchored</label>
+        <label><input type="checkbox" id="coll" checked>CanCollide</label>
+        <label><input type="checkbox" id="shad" checked>CastShadow</label>
+        <label><input type="checkbox" id="upc">UsePartColor</label>
+      </div>
+    </form>
+    <div class="go"><button class="btn" id="convert" disabled>Convert and download</button><button class="ghost" id="reset" type="button">Reset properties</button><span id="status" role="status">Add a file to start.</span></div>
+  </section>
+</div></main>
+
+<style>
+.notes{background:var(--zone);border-top:1px solid var(--line)}
+.notes .wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+@media(max-width:760px){.notes .wrap{grid-template-columns:minmax(0,1fr)}}
+.notes h3{font-size:17px;margin-bottom:4px}.notes p{margin:0;font-size:14px;color:var(--mute);max-width:60ch}
+</style>
+<section class="band notes"><div class="wrap">
+  <div><h3>Inserting the result</h3><p>In Studio, right-click Workspace and choose Insert from File, then pick the converted .rbxm. In the Claude app the download arrives as a .zip holding the .rbxm, because the app only saves common file types.</p></div>
+  <div><h3>Why size matters</h3><p>A UnionOperation stretches its mesh by Size ÷ InitialSize. This page writes the same value to both, so the mesh shows at its stored scale; resize it in Studio afterwards if needed.</p></div>
+  <div><h3>What is written</h3><p>One UnionOperation with the asset's MeshData and ChildData, the properties above, an identity CFrame at the origin, and no parent, ready to drop anywhere.</p></div>
+</div></section>
+
+<script>!function(f){typeof module!='undefined'&&typeof exports=='object'?module.exports=f():typeof define!='undefined'&&define.amd?define(['fzstd',f]):(typeof self!='undefined'?self:this).fzstd=f()}(function(){var _e={};"use strict";var r=ArrayBuffer,t=Uint8Array,e=Uint16Array,n=Int16Array,a=Uint32Array,s=Int32Array,i=function(r,e,n){if(t.prototype.slice)return t.prototype.slice.call(r,e,n);(null==e||e<0)&&(e=0),(null==n||n>r.length)&&(n=r.length);var a=new t(n-e);return a.set(r.subarray(e,n)),a},o=function(r,e,n,a){if(t.prototype.fill)return t.prototype.fill.call(r,e,n,a);for((null==n||n<0)&&(n=0),(null==a||a>r.length)&&(a=r.length);n<a;++n)r[n]=e;return r},u=function(r,e,n,a){if(t.prototype.copyWithin)return t.prototype.copyWithin.call(r,e,n,a);for((null==n||n<0)&&(n=0),(null==a||a>r.length)&&(a=r.length);n<a;)r[e++]=r[n++]};_e.ZstdErrorCode={InvalidData:0,WindowSizeTooLarge:1,InvalidBlockType:2,FSEAccuracyTooHigh:3,DistanceTooFarBack:4,UnexpectedEOF:5};var h=["invalid zstd data","window size too large (>2046MB)","invalid block type","FSE accuracy too high","match distance too far back","unexpected EOF"],f=function(r,t,e){var n=Error(t||h[r]);if(n.code=r,Error.captureStackTrace&&Error.captureStackTrace(n,f),!e)throw n;return n},l=function(r,t,e){for(var n=0,a=0;n<e;++n)a|=r[t++]<<(n<<3);return a},v=function(r,t){return(r[t]|r[t+1]<<8|r[t+2]<<16|r[t+3]<<24)>>>0},c=function(r,e){var n=r[0]|r[1]<<8|r[2]<<16;if(3126568==n&&253==r[3]){var a=r[4],i=a>>5&1,o=a>>2&1,u=3&a,h=a>>6;8&a&&f(0);var c=6-i,b=3==u?4:u,y=l(r,c,b),p=h?1<<h:i,w=l(r,c+=b,p)+(1==h&&256),g=w;if(!i){var d=1<<10+(r[5]>>3);g=d+(d>>3)*(7&r[5])}g>2145386496&&f(1);var m=new t((1==e?w||g:e?0:g)+12);return m[0]=1,m[4]=4,m[8]=8,{b:c+p,y:0,l:0,d:y,w:e&&1!=e?e:m.subarray(12),e:g,o:new s(m.buffer,0,3),u:w,c:o,m:Math.min(131072,g)}}if(25481893==(n>>4|r[3]<<20))return v(r,4)+8;f(0)},b=function(r){for(var t=0;1<<t<=r;++t);return t-1},y=function(a,s,i){var o=4+(s<<3),u=5+(15&a[s]);u>i&&f(3);for(var h=1<<u,l=h,v=-1,c=-1,y=-1,p=h,w=new r(512+(h<<2)),g=new n(w,0,256),d=new e(w,0,256),m=new e(w,512,h),z=512+(h<<1),E=new t(w,z,h),k=new t(w,z+h);v<255&&l>0;){var A=b(l+1),T=o>>3,x=(1<<A+1)-1,F=(a[T]|a[T+1]<<8|a[T+2]<<16)>>(7&o)&x,S=(1<<A)-1,B=x-l-1,I=F&S;if(I<B?(o+=A,F=I):(o+=A+1,F>S&&(F-=B)),g[++v]=--F,-1==F?(l+=F,E[--p]=v):l-=F,!F)do{var U=o>>3;c=(a[U]|a[U+1]<<8)>>(7&o)&3,o+=2,v+=c}while(3==c)}(v>255||l)&&f(0);for(var D=0,M=(h>>1)+(h>>3)+3,W=h-1,O=0;O<=v;++O){var j=g[O];if(j<1)d[O]=-j;else for(y=0;y<j;++y){E[D]=O;do{D=D+M&W}while(D>=p)}}for(D&&f(0),y=0;y<h;++y){var C=d[E[y]]++,H=k[y]=u-b(C);m[y]=(C<<H)-h}return[o+7>>3,{b:u,s:E,n:k,t:m}]},p=function(r,n){var a=0,s=-1,i=new t(292),u=r[n],h=i.subarray(0,256),l=i.subarray(256,268),v=new e(i.buffer,268);if(u<128){var c=y(r,n+1,6),p=c[1],w=c[0]<<3,g=r[n+=u];g||f(0);for(var d=0,m=0,z=p.b,E=z,k=(++n<<3)-8+b(g);!((k-=z)<w);){var A=k>>3;if(h[++s]=p.s[d+=(r[A]|r[A+1]<<8)>>(7&k)&(1<<z)-1],(k-=E)<w)break;h[++s]=p.s[m+=(r[A=k>>3]|r[A+1]<<8)>>(7&k)&(1<<E)-1],z=p.n[d],d=p.t[d],E=p.n[m],m=p.t[m]}++s>255&&f(0)}else{for(s=u-127;a<s;a+=2){var T=r[++n];h[a]=T>>4,h[a+1]=15&T}++n}var x=0;for(a=0;a<s;++a)(I=h[a])>11&&f(0),x+=I&&1<<I-1;var F=b(x)+1,S=1<<F,B=S-x;for(B&B-1&&f(0),h[s++]=b(B)+1,a=0;a<s;++a){var I;++l[h[a]=(I=h[a])&&F+1-I]}var U=new t(S<<1),D=U.subarray(0,S),M=U.subarray(S);for(v[F]=0,a=F;a>0;--a){var W=v[a];o(M,a,W,v[a-1]=W+l[a]*(1<<F-a))}for(v[0]!=S&&f(0),a=0;a<s;++a){var O=h[a];if(O){var j=v[O];o(D,a,j,v[O]=j+(1<<F-O))}}return[n,{n:M,b:F,s:D}]},w=y(new t([81,16,99,140,49,198,24,99,12,33,196,24,99,102,102,134,70,146,4]),0,6)[1],g=y(new t([33,20,196,24,99,140,33,132,16,66,8,33,132,16,66,8,33,68,68,68,68,68,68,68,68,36,9]),0,6)[1],d=y(new t([32,132,16,66,102,70,68,68,68,68,36,73,2]),0,5)[1],m=function(r,t){for(var e=r.length,n=new s(e),a=0;a<e;++a)n[a]=t,t+=1<<r[a];return n},z=new t(new s([0,0,0,0,16843009,50528770,134678020,202050057,269422093]).buffer,0,36),E=m(z,0),k=new t(new s([0,0,0,0,0,0,0,0,16843009,50528770,117769220,185207048,252579084,16]).buffer,0,53),A=m(k,3),T=function(r,t,e){var n=r.length,a=t.length,s=r[n-1],i=(1<<e.b)-1,o=-e.b;s||f(0);for(var u=0,h=e.b,l=(n<<3)-8+b(s)-h,v=-1;l>o&&v<a;){var c=l>>3;t[++v]=e.s[u=(u<<h|(r[c]|r[c+1]<<8|r[c+2]<<16)>>(7&l))&i],l-=h=e.n[u]}l==o&&v+1==a||f(0)},x=function(r,t,e){var n=6,a=t.length+3>>2,s=a<<1,i=a+s;T(r.subarray(n,n+=r[0]|r[1]<<8),t.subarray(0,a),e),T(r.subarray(n,n+=r[2]|r[3]<<8),t.subarray(a,s),e),T(r.subarray(n,n+=r[4]|r[5]<<8),t.subarray(s,i),e),T(r.subarray(n),t.subarray(i),e)},F=function(r,n,a){var s,u=n.b,h=r[u],l=h>>1&3;n.l=1&h;var v=h>>3|r[u+1]<<5|r[u+2]<<13,c=(u+=3)+v;if(1==l){if(u>=r.length)return;return n.b=u+1,a?(o(a,r[u],n.y,n.y+=v),a):o(new t(v),r[u])}if(!(c>r.length)){if(0==l)return n.b=c,a?(a.set(r.subarray(u,c),n.y),n.y+=v,a):i(r,u,c);if(2==l){var m=r[u],F=3&m,S=m>>2&3,B=m>>4,I=0,U=0;F<2?1&S?B|=r[++u]<<4|(2&S&&r[++u]<<12):B=m>>3:(U=S,S<2?(B|=(63&r[++u])<<4,I=r[u]>>6|r[++u]<<2):2==S?(B|=r[++u]<<4|(3&r[++u])<<12,I=r[u]>>2|r[++u]<<6):(B|=r[++u]<<4|(63&r[++u])<<12,I=r[u]>>6|r[++u]<<2|r[++u]<<10)),++u;var D=a?a.subarray(n.y,n.y+n.m):new t(n.m),M=D.length-B;if(0==F)D.set(r.subarray(u,u+=B),M);else if(1==F)o(D,r[u++],M);else{var W=n.h;if(2==F){var O=p(r,u);I+=u-(u=O[0]),n.h=W=O[1]}else W||f(0);(U?x:T)(r.subarray(u,u+=I),D.subarray(M),W)}var j=r[u++];if(j){255==j?j=32512+(r[u++]|r[u++]<<8):j>127&&(j=j-128<<8|r[u++]);var C=r[u++];3&C&&f(0);for(var H=[g,d,w],L=2;L>-1;--L){var Z=C>>2+(L<<1)&3;if(1==Z){var q=new t([0,0,r[u++]]);H[L]={s:q.subarray(2,3),n:q.subarray(0,1),t:new e(q.buffer,0,1),b:0}}else 2==Z?(u=(s=y(r,u,9-(1&L)))[0],H[L]=s[1]):3==Z&&(n.t||f(0),H[L]=n.t[L])}var G=n.t=H,J=G[0],K=G[1],N=G[2],P=r[c-1];P||f(0);var Q=(c<<3)-8+b(P)-N.b,R=Q>>3,V=0,X=(r[R]|r[R+1]<<8)>>(7&Q)&(1<<N.b)-1,Y=(r[R=(Q-=K.b)>>3]|r[R+1]<<8)>>(7&Q)&(1<<K.b)-1,$=(r[R=(Q-=J.b)>>3]|r[R+1]<<8)>>(7&Q)&(1<<J.b)-1;for(++j;--j;){var _=N.s[X],rr=N.n[X],tr=J.s[$],er=J.n[$],nr=K.s[Y],ar=K.n[Y],sr=1<<nr,ir=sr+((r[R=(Q-=nr)>>3]|r[R+1]<<8|r[R+2]<<16|r[R+3]<<24)>>>(7&Q)&sr-1);R=(Q-=k[tr])>>3;var or=A[tr]+((r[R]|r[R+1]<<8|r[R+2]<<16)>>(7&Q)&(1<<k[tr])-1);R=(Q-=z[_])>>3;var ur=E[_]+((r[R]|r[R+1]<<8|r[R+2]<<16)>>(7&Q)&(1<<z[_])-1);if(R=(Q-=rr)>>3,X=N.t[X]+((r[R]|r[R+1]<<8)>>(7&Q)&(1<<rr)-1),R=(Q-=er)>>3,$=J.t[$]+((r[R]|r[R+1]<<8)>>(7&Q)&(1<<er)-1),R=(Q-=ar)>>3,Y=K.t[Y]+((r[R]|r[R+1]<<8)>>(7&Q)&(1<<ar)-1),ir>3)n.o[2]=n.o[1],n.o[1]=n.o[0],n.o[0]=ir-=3;else{var hr=ir-(0!=ur);hr?(ir=3==hr?n.o[0]-1:n.o[hr],hr>1&&(n.o[2]=n.o[1]),n.o[1]=n.o[0],n.o[0]=ir):ir=n.o[0]}for(L=0;L<ur;++L)D[V+L]=D[M+L];M+=ur;var fr=(V+=ur)-ir;if(fr<0){var lr=-fr,vr=n.e+fr;for(lr>or&&(lr=or),L=0;L<lr;++L)D[V+L]=n.w[vr+L];V+=lr,or-=lr,fr=0}for(L=0;L<or;++L)D[V+L]=D[fr+L];V+=or}if(V!=M)for(;M<D.length;)D[V++]=D[M++];else V=D.length;a?n.y+=V:D=i(D,0,V)}else if(a){if(n.y+=B,M)for(L=0;L<B;++L)D[L]=D[M+L]}else M&&(D=i(D,M));return n.b=c,D}f(2)}},S=function(r,e){if(1==r.length)return r[0];for(var n=new t(e),a=0,s=0;a<r.length;++a){var i=r[a];n.set(i,s),s+=i.length}return n};function B(r,t){for(var e=[],n=+!t,a=0,s=0;r.length;){var i=c(r,n||t);if("object"==typeof i){for(n?(t=null,i.w.length==i.u&&(e.push(t=i.w),s+=i.u)):(e.push(t),i.e=0);!i.l;){var o=F(r,i,t);o||f(5),t?i.e=i.y:(e.push(o),s+=o.length,u(i.w,0,o.length),i.w.set(o,i.w.length-o.length))}a=i.b+4*i.c}else a=i;r=r.subarray(a)}return S(e,s)}_e.decompress=B;var I=function(){function r(r){this.ondata=r,this.c=[],this.l=0,this.z=0}return r.prototype.push=function(r,e){if("number"==typeof this.s){var n=Math.min(r.length,this.s);r=r.subarray(n),this.s-=n}var a=r.length+this.l;if(!this.s){if(e){if(!a)return void this.ondata(new t(0),!0);a<5&&f(5)}else if(a<18)return this.c.push(r),void(this.l=a);if(this.l&&(this.c.push(r),r=S(this.c,a),this.c=[],this.l=0),"number"==typeof(this.s=c(r)))return this.push(r,e)}if("number"!=typeof this.s){if(a<(this.z||3))return e&&f(5),this.c.push(r),void(this.l=a);if(this.l&&(this.c.push(r),r=S(this.c,a),this.c=[],this.l=0),!this.z&&a<(this.z=2&r[this.s.b]?4:3+(r[this.s.b]>>3|r[this.s.b+1]<<5|r[this.s.b+2]<<13)))return e&&f(5),this.c.push(r),void(this.l=a);for(this.z=0;;){var s=F(r,this.s);if(!s){e&&f(5);var i=r.subarray(this.s.b);return this.s.b=0,this.c.push(i),void(this.l+=i.length)}if(this.ondata(s,!1),u(this.s.w,0,s.length),this.s.w.set(s,this.s.w.length-s.length),this.s.l){var o=r.subarray(this.s.b);return this.s=4*this.s.c,void this.push(o,e)}}}else e&&f(5)},r}();_e.Decompress=I;return _e})</script>
+<script>// PartOperationAsset -> UnionOperation core (port of converter.py, with fixes)
+const RBX = (() => {
+  const MAGIC = [0x3c,0x72,0x6f,0x62,0x6c,0x6f,0x78,0x21,0x89,0xff,0x0d,0x0a,0x1a,0x0a]; // <roblox!\x89\xff\r\n\x1a\n
+  const enc = new TextEncoder(), dec = new TextDecoder();
+
+  function lz4(src, size) {
+    const dst = new Uint8Array(size);
+    let s = 0, d = 0;
+    const n = src.length;
+    while (s < n) {
+      const token = src[s++];
+      let lit = token >> 4;
+      if (lit === 15) { let x; do { x = src[s++]; lit += x; } while (x === 255); }
+      if (d + lit > size || s + lit > n) throw new Error('LZ4 data is corrupt (literal overrun)');
+      dst.set(src.subarray(s, s + lit), d); d += lit; s += lit;
+      if (s >= n) break;
+      const off = src[s] | (src[s + 1] << 8); s += 2;
+      let ml = (token & 15) + 4;
+      if (ml === 19) { let x; do { x = src[s++]; ml += x; } while (x === 255); }
+      let m = d - off;
+      if (off === 0 || m < 0 || d + ml > size) throw new Error('LZ4 data is corrupt (bad match)');
+      for (let i = 0; i < ml; i++) dst[d++] = dst[m++];
+    }
+    return dst.subarray(0, d);
+  }
+
+  const isZstd = b => b.length >= 4 && b[0] === 0x28 && b[1] === 0xb5 && b[2] === 0x2f && b[3] === 0xfd;
+
+  // Read every chunk of a binary .rbxm/.rbxl. zstd(bytes, size) is supplied by the caller.
+  async function readChunks(buf, zstd) {
+    const raw = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    for (let i = 0; i < 14; i++) if (raw[i] !== MAGIC[i]) {
+      const head = dec.decode(raw.subarray(0, 64));
+      if (/^\uFEFF?\s*(<\?xml[^>]*>\s*)?<roblox[\s>]/.test(head)) throw new Error('This is an XML model (.rbxmx). Save it from Studio as a binary .rbxm.');
+      throw new Error('Not a binary Roblox model file (missing <roblox! header).');
+    }
+    const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    const header = { version: dv.getUint16(14, true), classes: dv.getUint32(16, true), instances: dv.getUint32(20, true) };
+    let o = 32;
+    const chunks = [];
+    while (o + 16 <= raw.length) {
+      const name = dec.decode(raw.subarray(o, o + 4)).replace(/\0+$/, '');
+      const comp = dv.getUint32(o + 4, true), size = dv.getUint32(o + 8, true);
+      o += 16;
+      let data, codec = 'none';
+      if (comp === 0) {            // stored uncompressed: length is the uncompressed size
+        data = raw.subarray(o, o + size); o += size;
+      } else {
+        const body = raw.subarray(o, o + comp); o += comp;
+        if (isZstd(body)) { codec = 'zstd'; data = await zstd(body, size); }
+        else { codec = 'lz4'; data = lz4(body, size); }
+      }
+      chunks.push({ name, codec, data });
+      if (name === 'END') break;
+    }
+    return { header, chunks };
+  }
+
+  function propHead(data) {
+    const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const cls = dv.getUint32(0, true), nl = dv.getUint32(4, true);
+    const name = dec.decode(data.subarray(8, 8 + nl));
+    return { dv, cls, name, type: data[8 + nl], p: 9 + nl };
+  }
+
+  const unrot = u => ((u >>> 1) | (u << 31)) >>> 0;
+  const f32 = u => { const b = new DataView(new ArrayBuffer(4)); b.setUint32(0, u); return b.getFloat32(0); };
+
+  async function parseAsset(buf, zstd) {
+    const { header, chunks } = await readChunks(buf, zstd);
+    const r = { name: 'Union', meshData: new Uint8Array(0), childData: new Uint8Array(0), initialSize: null,
+                className: null, header, chunks: chunks.map(c => c.name + (c.codec !== 'none' ? '·' + c.codec : '')),
+                sizes: chunks.map(c => ({ name: c.name, codec: c.codec, n: c.data.length })) };
+    for (const c of chunks) {
+      if (c.name === 'INST' && !r.className) {
+        const dv = new DataView(c.data.buffer, c.data.byteOffset, c.data.byteLength);
+        const l = dv.getUint32(4, true);
+        r.className = dec.decode(c.data.subarray(8, 8 + l));
+      }
+      if (c.name !== 'PROP') continue;
+      const { dv, name, type, p } = propHead(c.data);
+      if (type === 0x01) {
+        const len = dv.getUint32(p, true);
+        const val = c.data.slice(p + 4, p + 4 + len);
+        if (name === 'MeshData') r.meshData = val;
+        else if (name === 'ChildData') r.childData = val;
+        else if (name === 'Name') r.name = dec.decode(val);
+      } else if (type === 0x0E && (name === 'InitialSize' || name === 'size')) {
+        const n = (c.data.length - p) / 12; // first instance of each interleaved lane
+        const lane = k => { const q = p + k * 4 * n; return f32(unrot(((c.data[q] << 24) | (c.data[q + n] << 16) | (c.data[q + 2 * n] << 8) | c.data[q + 3 * n]) >>> 0)); };
+        if (n >= 1 && (name === 'InitialSize' || !r.initialSize)) r.initialSize = [lane(0), lane(1), lane(2)];
+      }
+    }
+    return r;
+  }
+
+  // ---------- writer ----------
+  class W {
+    constructor() { this.parts = []; this.len = 0; }
+    bytes(b) { this.parts.push(b); this.len += b.length; return this; }
+    u8(v) { return this.bytes(Uint8Array.of(v)); }
+    u16(v) { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, v, true); return this.bytes(b); }
+    u32(v) { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, v >>> 0, true); return this.bytes(b); }
+    str(s) { const b = typeof s === 'string' ? enc.encode(s) : s; return this.u32(b.length).bytes(b); }
+    out() { const o = new Uint8Array(this.len); let i = 0; for (const p of this.parts) { o.set(p, i); i += p.length; } return o; }
+  }
+  const interleave = vals => {
+    const n = vals.length, b = new Uint8Array(4 * n);
+    vals.forEach((v, i) => { b[i] = v >>> 24; b[n + i] = (v >>> 16) & 255; b[2 * n + i] = (v >>> 8) & 255; b[3 * n + i] = v & 255; });
+    return b;
+  };
+  const zigzag = v => ((v << 1) ^ (v >> 31)) >>> 0;   // big-endian lanes, no byte swap
+  const rotf = f => { const b = new DataView(new ArrayBuffer(4)); b.setFloat32(0, f); const v = b.getUint32(0); return ((v << 1) | (v >>> 31)) >>> 0; };
+  const refs = ids => { let prev = 0; return interleave(ids.map(id => { const d = id - prev; prev = id; return zigzag(d); })); };
+  const chunk = (name, payload) => new W().bytes(enc.encode(name.padEnd(4, '\0'))).u32(0).u32(payload.length).u32(0).bytes(payload).out();
+  const prop = (name, type, body) => chunk('PROP', new W().u32(0).str(name).u8(type).bytes(body).out());
+  const v3 = v => new W().bytes(interleave([rotf(v[0])])).bytes(interleave([rotf(v[1])])).bytes(interleave([rotf(v[2])])).out();
+
+  function buildUnion(o) {
+    const size = o.size || [1, 2.5, 2.5];
+    const c = [];
+    c.push(chunk('META', new W().u32(1).str('ExplicitAutoJoints').str('true').out()));
+    c.push(chunk('INST', new W().u32(0).str('UnionOperation').u8(0).u32(1).bytes(refs([0])).out()));
+    c.push(prop('Anchored', 0x02, Uint8Array.of(o.anchored ? 1 : 0)));
+    c.push(prop('CFrame', 0x10, new W().u8(2).bytes(v3(o.position || [0, 0, 0])).out()));
+    c.push(prop('CanCollide', 0x02, Uint8Array.of(o.canCollide ? 1 : 0)));
+    c.push(prop('CastShadow', 0x02, Uint8Array.of(o.castShadow ? 1 : 0)));
+    c.push(prop('ChildData', 0x01, new W().str(o.childData).out()));
+    c.push(prop('CollisionFidelity', 0x12, interleave([o.collisionFidelity >>> 0])));
+    c.push(prop('Color3uint8', 0x1A, Uint8Array.from(o.color)));
+    c.push(prop('InitialSize', 0x0E, v3(size)));
+    c.push(prop('MeshData', 0x01, new W().str(o.meshData).out()));
+    c.push(prop('Material', 0x12, interleave([o.material >>> 0])));
+    c.push(prop('Name', 0x01, new W().str(o.name).out()));
+    c.push(prop('RenderFidelity', 0x12, interleave([o.renderFidelity >>> 0])));
+    c.push(prop('Transparency', 0x04, interleave([rotf(o.transparency)])));
+    c.push(prop('UsePartColor', 0x02, Uint8Array.of(o.usePartColor ? 1 : 0)));
+    c.push(prop('size', 0x0E, v3(size)));
+    c.push(chunk('PRNT', new W().u8(0).u32(1).bytes(refs([0])).bytes(refs([-1])).out()));
+    c.push(chunk('END', o.legacyEnd ? new Uint8Array(9) : enc.encode('</roblox>')));
+    const w = new W().bytes(Uint8Array.from(MAGIC)).u16(0).u32(1).u32(1).bytes(new Uint8Array(8));
+    c.forEach(x => w.bytes(x));
+    return w.out();
+  }
+
+  // ---------- minimal STORE zip ----------
+  const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = b => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  function zip(files) {
+    const w = new W(), cd = new W();
+    const now = new Date();
+    const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    for (const f of files) {
+      const nb = enc.encode(f.name), crc = crc32(f.data), off = w.len;
+      w.u32(0x04034b50).u16(20).u16(0x0800).u16(0).u16(time).u16(date).u32(crc).u32(f.data.length).u32(f.data.length).u16(nb.length).u16(0).bytes(nb).bytes(f.data);
+      cd.u32(0x02014b50).u16(20).u16(20).u16(0x0800).u16(0).u16(time).u16(date).u32(crc).u32(f.data.length).u32(f.data.length).u16(nb.length).u16(0).u16(0).u16(0).u16(0).u32(0).u32(off).bytes(nb);
+    }
+    const cdo = w.len, cdb = cd.out();
+    w.bytes(cdb).u32(0x06054b50).u16(0).u16(0).u16(files.length).u16(files.length).u32(cdb.length).u32(cdo).u16(0);
+    return w.out();
+  }
+
+  return { lz4, readChunks, parseAsset, buildUnion, zip, crc32 };
+})();
+if (typeof module !== 'undefined') module.exports = RBX;
+</script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const MATERIALS = [['Plastic',256],['SmoothPlastic',272],['Neon',288],['Wood',512],['WoodPlanks',528],['Marble',784],['Basalt',788],['Slate',800],['CrackedLava',804],['Concrete',816],['Limestone',820],['Granite',832],['Pavement',836],['Brick',848],['Pebble',864],['Cobblestone',880],['Rock',896],['Sandstone',912],['CorrodedMetal',1040],['DiamondPlate',1056],['Foil',1072],['Metal',1088],['Grass',1280],['LeafyGrass',1284],['Sand',1296],['Fabric',1312],['Snow',1328],['Mud',1344],['Ground',1360],['Asphalt',1376],['Salt',1392],['Ice',1536],['Glacier',1552],['Glass',1568],['ForceField',1584]];
+$('material').innerHTML = MATERIALS.map(([n, v]) => `<option value="${v}"${v === 272 ? ' selected' : ''}>${n}</option>`).join('');
+
+const files = [];      // {id, file, asset?, error?}
+let uid = 0;
+const zstd = async (b) => fzstd.decompress(b);
+const kb = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = v => v.map(x => +x.toFixed(3)).join(' × ');
+
+function render() {
+  const q = $('queue');
+  $('key').hidden = !files.some(f => f.asset);
+  const good = files.filter(f => f.asset && !f.error).length;
+  $('qcount').textContent = files.length ? `${good} ready${files.length > good ? `, ${files.length - good} with problems` : ''}` : 'none loaded';
+  $('convert').disabled = !good;
+  if (!files.length) { q.innerHTML = '<li class="empty">No files yet. Each file you add is read straight away, so problems show up here before you convert.</li>'; return; }
+  q.innerHTML = files.map(f => {
+    const a = f.asset;
+    let body = '';
+    if (f.error) body = `<div class="err">${esc(f.error)}</div>`;
+    else if (!a) body = `<div class="facts">Reading…</div>`;
+    else {
+      const total = a.sizes.reduce((s, c) => s + c.n, 0) || 1;
+      body = `<div class="facts"><span>Class <b>${esc(a.className || '?')}</b></span><span>MeshData <b>${kb(a.meshData.length)}</b></span><span>ChildData <b>${kb(a.childData.length)}</b></span><span>Size in file <b>${a.initialSize ? esc(fmt(a.initialSize)) : 'none'}</b></span></div>
+      <div class="bar" title="${esc(a.chunks.join('  '))}">${a.sizes.map(c => `<i class="${c.codec}" style="flex:${Math.max(c.n / total, .004)}" title="${esc(c.name)} · ${c.codec} · ${kb(c.n)}"></i>`).join('')}</div>`
+        + (a.className && a.className !== 'PartOperationAsset' ? `<div class="warn">This model's first instance is a ${esc(a.className)}, not a PartOperationAsset; it will still be converted if it carries MeshData.</div>` : '')
+        + (!a.meshData.length ? `<div class="warn">No MeshData found; the union would be empty, so this file is skipped.</div>` : '');
+    }
+    return `<li class="item"><div><h3>${esc(a ? a.name : f.file.name)}</h3><div class="src">${esc(f.file.name)} · ${kb(f.file.size)}</div></div><button class="x" data-id="${f.id}" aria-label="Remove ${esc(f.file.name)}">×</button>${body}</li>`;
+  }).join('');
+}
+
+async function addFiles(list) {
+  for (const file of list) {
+    const f = { id: ++uid, file };
+    files.push(f); render();
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const a = await RBX.parseAsset(buf, zstd);
+      f.asset = a;
+      if (!a.meshData.length) f.skip = true;
+    } catch (e) { f.error = e.message || String(e); }
+    render();
+  }
+  setStatus('', '');
+}
+
+$('pick').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
+$('queue').addEventListener('click', e => { const b = e.target.closest('.x'); if (!b) return; const i = files.findIndex(f => f.id === +b.dataset.id); if (i >= 0) files.splice(i, 1); render(); setStatus(files.length ? '' : 'Add a file to start.', ''); });
+
+// ---- properties (remembered in this browser) ----
+const FIELDS = ['name','sx','sy','sz','usefile','color','material','tr','cf','rf','anch','coll','shad','upc'];
+const DEFAULTS = {};
+FIELDS.forEach(k => { const el = $(k); DEFAULTS[k] = el.type === 'checkbox' ? el.checked : el.value; });
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function sync() { $('colorv').textContent = hexRgb($('color').value).join(', '); $('trv').textContent = (+$('tr').value).toFixed(2); }
+function save() { try { const o = {}; FIELDS.forEach(k => { const el = $(k); o[k] = el.type === 'checkbox' ? el.checked : el.value; }); localStorage.setItem('unionconv', JSON.stringify(o)); } catch (e) {} }
+function load(o) { FIELDS.forEach(k => { if (o[k] === undefined) return; const el = $(k); if (el.type === 'checkbox') el.checked = !!o[k]; else el.value = o[k]; }); sync(); }
+try { const s = JSON.parse(localStorage.getItem('unionconv') || 'null'); if (s) load(s); } catch (e) {}
+sync();
+$('opts').addEventListener('input', () => { sync(); save(); });
+$('opts').addEventListener('submit', e => e.preventDefault());
+$('reset').addEventListener('click', () => { load(DEFAULTS); save(); });
+
+function options(a) {
+  const num = (id, d) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : d; };
+  const size = $('usefile').checked && a.initialSize ? a.initialSize : [num('sx', 1), num('sy', 2.5), num('sz', 2.5)];
+  return {
+    meshData: a.meshData, childData: a.childData, name: $('name').value.trim() || a.name, size,
+    color: hexRgb($('color').value), material: +$('material').value, transparency: +$('tr').value,
+    collisionFidelity: +$('cf').value, renderFidelity: +$('rf').value,
+    anchored: $('anch').checked, canCollide: $('coll').checked, castShadow: $('shad').checked, usePartColor: $('upc').checked,
+  };
+}
+
+function setStatus(msg, cls) { const s = $('status'); s.textContent = msg; s.className = cls || ''; }
+const safe = s => (s.replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'model');
+
+// ---- saving: the Claude viewer's downloads capability, or a plain link when opened as a local file ----
+let downloads = null, framed = true;
+try { framed = window.top !== window; } catch (e) {}
+const getDownloads = async () => {
+  if (downloads) return downloads;
+  const c = window.claude;
+  if (c && typeof c.use === 'function') { try { downloads = await c.use('downloads'); } catch (e) {} }
+  return downloads;
+};
+setTimeout(getDownloads, 0);
+
+function linkSave(name, data) {
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+$('convert').addEventListener('click', async () => {
+  const ready = files.filter(f => f.asset && !f.error && !f.skip);
+  if (!ready.length) { setStatus('Nothing to convert: every file has a problem.', 'bad'); return; }
+  const used = new Set();
+  const out = ready.map(f => {
+    let base = safe(f.file.name.replace(/\.rbxm$/i, '')) + '_union', n = base, i = 2;
+    while (used.has(n)) n = `${base} ${i++}`;
+    used.add(n);
+    return { name: n + '.rbxm', data: RBX.buildUnion(options(f.asset)) };
+  });
+  const total = out.reduce((s, f) => s + f.data.length, 0);
+  const label = `${out.length} union${out.length > 1 ? 's' : ''}, ${kb(total)}`;
+  try {
+    const dl = await getDownloads();
+    if (!dl && !framed) {
+      if (out.length === 1) linkSave(out[0].name, out[0].data);
+      else linkSave('unions.zip', RBX.zip(out));
+      setStatus(`Saved ${label}.`, 'ok'); return;
+    }
+    if (!dl) { setStatus('Saving files is not available in this view. Open the page in a browser on a computer.', 'bad'); return; }
+    const zipName = out.length === 1 ? out[0].name.replace(/\.rbxm$/, '.zip') : 'unions.zip';
+    const r = await dl.save({ filename: zipName, data: RBX.zip(out) });
+    setStatus(r && r.status === 'delivered' ? `Sent ${label}.` : `Saved ${label} in ${zipName}. Unzip it, then Insert from File in Studio.`, 'ok');
+  } catch (e) {
+    const code = e && e.code;
+    setStatus(code === 'declined' ? 'Download cancelled.' : code === 'rate_limited' ? 'A save prompt is already open; try again in a moment.' : code === 'host_unavailable' ? 'This app cannot save files. Open the page in a browser on a computer.' : 'Could not save: ' + ((e && e.message) || e), 'bad');
+  }
+});
+
+render();
+}
+</script>
+</body>
+</html>
