@@ -53,7 +53,7 @@ The tool's output is byte-identical to the website's for the same settings.
 
 ## Running or hosting it yourself
 
-Studlab is a static site: `index.html`, `css/` and `js/`. It has no build step. Put the folder on any static host (GitHub Pages, Cloudflare Pages, Netlify), or serve it locally with `python -m http.server`. Opening `index.html` directly works for the tools, but live lookups need it served over http(s).
+The whole site is one file, `index.html`: styles and code are bundled inside it. Put it on any static host (GitHub Pages, Cloudflare Pages, Netlify), or serve it locally with `python -m http.server`. Opening `index.html` directly works for the tools, but live lookups need it served over http(s).
 
 ## Credits
 
