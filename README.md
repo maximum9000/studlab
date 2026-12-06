@@ -6,7 +6,7 @@ Convert Roblox **PartOperationAsset** files (SolidModel assets) back into **Unio
 
 ## How to use the website
 
-1. Add PartOperationAsset files with **Add files**, or drop them anywhere on the page. Files saved straight from Roblox work as they are, even with no extension, a hash for a name, or gzip compression.
+1. Add PartOperationAsset files with **Add files**, or drop them anywhere on the page. Files saved straight from Roblox work as they are, even with no extension, a hash for a name, or gzip compression. To do a whole folder at once, see **Converting a folder** below.
 2. Check each file's details: class, MeshData and its format, ChildData, the chunk layout, and badges for **collision data** and **source parts** when the asset has them.
 3. Set the union's properties. They apply to every file. To give a single union its own name, click its name in the list.
 4. Choose the **Output**:
@@ -18,6 +18,15 @@ Convert Roblox **PartOperationAsset** files (SolidModel assets) back into **Unio
 
 Nothing is uploaded. Everything happens in your browser.
 
+## Converting a folder
+
+Press **Convert a folder** and pick a folder, or drop a folder onto the page. The converter picks out the Roblox model files in it, skips everything else (including results from earlier runs), and lists them ready to convert.
+
+- **Chrome, Edge and Opera:** the converted files are written straight into a new **converted** folder inside the one you picked. The browser asks once for permission to save there.
+- **Other browsers:** results download as `FOLDER_converted.zip`, which unzips into a new folder.
+
+Only the folder's top level is read. Subfolders are left alone.
+
 ## Bulk download
 
 Paste asset IDs, asset links, or an asset list (lines like `[8418226035|SolidModel|creator|2022-01-01|SolidModel]`) into **Bulk download**. You can also drop the list's `.txt` file onto the page, or paste it anywhere with Ctrl+V. SolidModels are kept; deleted and other assets are skipped.
@@ -25,6 +34,7 @@ Paste asset IDs, asset links, or an asset list (lines like `[8418226035|SolidMod
 - **Download all** / **Next 10** open each asset's download in a new tab. The first time, allow pop-ups for the site when your browser asks, then press the button again.
 - Each tile also has its own **Download** link, and the page tracks which ones you've opened.
 - Roblox requires you to be signed in to download assets, so stay signed in to roblox.com in the same browser. Assets you can't access will fail.
+- **Everything in one folder:** the browser saves every download to its Downloads folder. When they finish, press **Convert a folder** and pick Downloads; the converted files go into `Downloads/converted`.
 
 ## Fully automatic: union_tool.py
 
@@ -37,12 +47,14 @@ export ROBLOX_API_KEY=your-key
 python union_tool.py fetch assets.txt --convert                 # a list file
 python union_tool.py fetch "8418226035 8418226089" --convert    # IDs on the command line
 python union_tool.py fetch assets.txt --convert --one-model Unions --parts
+python union_tool.py convert "C:\Users\me\Downloads"            # every model file in a folder -> Downloads/converted
+python union_tool.py convert my_unions -r                       # include subfolders
 python union_tool.py convert a.rbxm b.rbxm -o out               # convert local files
 python union_tool.py                                            # menu: drag files in, or paste IDs
 python union_tool.py convert --help                             # every option
 ```
 
-The downloads are kept in `OUTPUT/downloaded/`. The tool's output is byte-identical to the website's for the same settings.
+`fetch` puts everything in one folder: downloads in `OUTPUT/downloaded/` and conversions in `OUTPUT/converted/`. `OUTPUT` is `unions` unless you set `-o`. `convert` writes to a new `converted` folder next to its input. The tool's output is byte-identical to the website's for the same settings.
 
 ## Properties you can set
 
