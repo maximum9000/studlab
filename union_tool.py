@@ -551,7 +551,8 @@ def cloud_request(key, method, path, host="apis", query=None, body=None, ctype=N
         if v is None or v == "": continue
         for x in (v if isinstance(v, list) else [v]): q.append((k, "true" if x is True else "false" if x is False else str(x)))
     url = CLOUD_BASE.format(host=host) + path + ("?" + urllib.parse.urlencode(q) if q else "")
-    headers = {"x-api-key": key, "User-Agent": "studlab-union-tool/3"}
+    headers = {"User-Agent": "studlab-union-tool/3"}
+    if key: headers["x-api-key"] = key
     data = None
     if body is not None and not isinstance(body, (bytes, bytearray)):
         data = json.dumps(body).encode(); headers["Content-Type"] = ctype or "application/json"
@@ -566,6 +567,8 @@ def cloud_request(key, method, path, host="apis", query=None, body=None, ctype=N
             raw = e.read(); status = e.code
             if status == 429 and attempt < tries - 1:
                 time.sleep(float(e.headers.get("Retry-After") or 2 ** attempt)); continue
+        except urllib.error.URLError as e:
+            raise CloudError(f"couldn't reach {url.split('/')[2]}: {e.reason}")
         try: parsed = json.loads(raw) if raw.strip()[:1] in (b"{", b"[") else None
         except ValueError: parsed = None
         if status >= 400: raise CloudError(f"{status}: {_explain(status, parsed or {'message': raw[:300].decode('utf-8', 'replace')})}")
@@ -628,11 +631,11 @@ def load_spec(refresh=False):
         for m, op in item.items():
             if m not in ("get", "post", "put", "patch", "delete"): continue
             sec = {k for d in op.get("security", spec.get("security", [])) for k in d}
-            if "roblox-api-key" not in sec: continue
+            auth = "key" if "roblox-api-key" in sec else "sign-in" if "roblox-legacy-cookie" in sec else "oauth" if sec else "public"
             server = (op.get("servers") or item.get("servers") or [{"url": "https://apis.roblox.com"}])[0]["url"]
             host = re.match(r"https://([a-z0-9-]+)\.roblox\.com", server).group(1)
             params = [x for x in item.get("parameters", []) + op.get("parameters", []) if "$ref" not in x]
-            ops.append({"id": op.get("operationId", f"{m}_{p}"), "method": m.upper(), "path": p, "host": host,
+            ops.append({"id": op.get("operationId", f"{m}_{p}"), "method": m.upper(), "path": p.split("#")[0], "host": host, "auth": auth,
                         "summary": op.get("summary", ""), "tag": (op.get("tags") or ["Other"])[0],
                         "scopes": sorted({x["name"] for x in op.get("x-roblox-scopes", [])}),
                         "params": [(x["name"], x["in"], bool(x.get("required") or x["in"] == "path")) for x in params if x.get("in") != "cookie"],
@@ -645,13 +648,19 @@ def cmd_cloud(a):
     w = a.what
     if w == "ops":
         ops = load_spec(a.refresh); words = [x.lower() for x in (a.search or [])]
-        hits = [o for o in ops if all(x in f"{o['id']} {o['summary']} {o['path']} {o['tag']} {' '.join(o['scopes'])}".lower() for x in words)]
-        for o in hits: print(f"{o['method']:6} {o['id']:58} {o['host'] + ':' if o['host'] != 'apis' else ''}{o['path']}")
-        print(f"\n{len(hits)} of {len(ops)} operations. Run one with: cloud call OPERATION name=value ...", file=sys.stderr)
+        hits = [o for o in ops if (a.all or o["auth"] != "sign-in") and all(x in f"{o['id']} {o['summary']} {o['path']} {o['tag']} {o['host']}.roblox.com {o['auth']} {' '.join(o['scopes'])}".lower() for x in words)]
+        if a.feature: hits = [o for o in hits if o["tag"].lower() == a.feature.lower()]
+        if a.domain: hits = [o for o in hits if o["host"] == a.domain.split(".")[0].lower()]
+        for o in hits: print(f"{o['method']:6} {o['auth']:7} {o['id']:58} {o['host']}.roblox.com{o['path']}")
+        tags = sorted({o["tag"] for o in ops}); hosts = sorted({o["host"] for o in ops})
+        print(f"\n{len(hits)} of {len(ops)} operations ({len(tags)} features, {len(hosts)} domains)."
+              + ("" if a.all else " Sign-in-only ones are hidden; add --all to list them.") + " Run one with: cloud call OPERATION name=value ...", file=sys.stderr)
     elif w == "call":
         ops = {o["id"]: o for o in load_spec()}
         o = ops.get(a.operation) or next((x for x in ops.values() if x["id"].lower() == a.operation.lower()), None)
         if not o: raise SystemExit(f"unknown operation {a.operation}; list them with: cloud ops SEARCH")
+        if o["auth"] in ("sign-in", "oauth") or o["host"] == "auth":
+            raise SystemExit(f"{o['id']} only works for a signed-in Roblox account ({o['auth']}), not with an API key, so union_tool.py doesn't send it.")
         given = dict(x.split("=", 1) for x in a.params)
         path, query, headers = o["path"], {}, {}
         for name, where, req in o["params"]:
@@ -668,7 +677,7 @@ def cmd_cloud(a):
         elif a.body is not None:
             body = json.load(open(a.body[1:], encoding="utf-8")) if a.body.startswith("@") else json.loads(a.body)
         if o["method"] != "GET" and not _yes(a, f"Send {o['method']} {path}"): return
-        status, data, raw = cloud_request(k(), o["method"], path, host=o["host"], query=query, body=body, ctype=ctype)
+        status, data, raw = cloud_request(k() if o["auth"] == "key" else None, o["method"], path, host=o["host"], query=query, body=body, ctype=ctype)
         if a.save: open(a.save, "wb").write(raw); print(f"saved {len(raw)} bytes to {a.save}")
         elif data is not None: _out(data)
         else: print(raw.decode("utf-8", "replace") or f"HTTP {status}")
@@ -806,8 +815,9 @@ def add_cloud_parser(sub):
                        description="Roblox Open Cloud with your API key (--api-key or ROBLOX_API_KEY). Things that change or delete data ask first; pass --yes to skip that.")
     cs = c.add_subparsers(dest="what", required=True)
     def common(p): p.add_argument("--api-key", help="Open Cloud API key (or set ROBLOX_API_KEY)"); p.add_argument("--yes", "-y", action="store_true", help="don't ask before changing data"); return p
-    p = common(cs.add_parser("ops", help="list every API-key operation (searchable)")); p.add_argument("search", nargs="*"); p.add_argument("--refresh", action="store_true", help="download Roblox's reference again")
-    p = common(cs.add_parser("call", help="call any operation by its ID, e.g. Cloud_GetUniverse universeId=123"))
+    p = common(cs.add_parser("ops", help="list operations from Roblox's API reference (searchable)")); p.add_argument("search", nargs="*"); p.add_argument("--refresh", action="store_true", help="download Roblox's reference again")
+    p.add_argument("--feature", help='only this feature, e.g. "Data and memory stores"'); p.add_argument("--domain", help="only this domain, e.g. games.roblox.com"); p.add_argument("--all", action="store_true", help="also list sign-in-only operations")
+    p = common(cs.add_parser("call", help="call an operation by its ID, e.g. Cloud_GetUniverse universeId=123 (API-key and public ones)"))
     p.add_argument("operation"); p.add_argument("params", nargs="*", metavar="name=value"); p.add_argument("--body", help="JSON body, or @file.json"); p.add_argument("--file", help="send this file as the body"); p.add_argument("--save", help="write the raw reply to this file")
     p = common(cs.add_parser("raw", help="call a path directly: raw GET /cloud/v2/universes/123"))
     p.add_argument("method"); p.add_argument("path"); p.add_argument("--host", default="apis"); p.add_argument("--query", nargs="*", metavar="k=v"); p.add_argument("--body"); p.add_argument("--file")

@@ -43,9 +43,11 @@ Use Roblox's official [Open Cloud](https://create.roblox.com/docs/cloud) APIs wi
 | **Servers & Luau** | Publish MessagingService messages to live servers, restart servers (optionally gradually), and run Luau in your place on Roblox's servers, with its output and return values |
 | **Bans** | Ban players for a set time or permanently, with alt-account detection and the reason players see; unban; list current bans and the ban log |
 | **Assets & places** | Upload models, decals, images, audio, animations and videos; see an asset's details and versions, roll back, archive or restore; download any asset your key can access into the inspector; upload place files as saved or published versions; place version history |
-| **API console** | All 492 operations that accept an API key, generated from Roblox's own API reference: search, fill in a form (your experience's IDs are filled in for you), send, and copy the request as curl or as a `union_tool.py` command |
+| **API console** | Every operation in Roblox's API reference (1,063), organized like the official docs by **feature** (all 37) and by **domain** (all 35). Search, fill in a form (your experience's IDs are filled in for you), send, and copy the request as curl or as a `union_tool.py` command. API-key operations go through your relay; public ones (no sign-in) through the public proxies |
 
 Anything that changes or deletes data asks you to confirm first.
+
+About 500 of the operations in Roblox's reference (all of Connections, Private servers, Sponsored items, Trades and User profiles, and most of the older domains such as friends, trades, presence and privatemessages) are "legacy" APIs that Roblox accepts only from a signed-in account, using its `.ROBLOSECURITY` cookie. The console lists them with their forms and docs and can copy them as curl, but Studlab never sends them: that would mean pasting your account cookie into a web page, which gives full control of your account. Sign-in endpoints on auth.roblox.com are listed for reference only.
 
 #### Setting up Open Cloud (about five minutes)
 
@@ -98,8 +100,8 @@ python union_tool.py cloud unban 123456 156
 python union_tool.py cloud upload decal.png --type Decal --user 156
 python union_tool.py cloud publish 123456 7891011 game.rbxl --publish
 
-python union_tool.py cloud ops datastore entry                         # search all 492 operations
-python union_tool.py cloud call Cloud_GetUniverse universeId=123456      # call any of them by ID
+python union_tool.py cloud ops datastore entry                         # search operations (--feature, --domain, --all)
+python union_tool.py cloud call Cloud_GetUniverse universeId=123456      # call one by ID (API-key and public ones)
 ```
 
 Commands that change or delete data ask before doing it; add `--yes` to skip the question in scripts. `cloud ops` and `cloud call` download Roblox's API reference once and keep it in `~/.studlab`.
