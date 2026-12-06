@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """union_tool.py - PartOperationAsset -> UnionOperation, with bulk download.
 
-The command-line companion to https://maximum9000.github.io/union-converter/
+The command-line companion to Studlab (https://maximum9000.github.io/studlab/)
 It rebuilds the fuller tool that converter.py was trimmed down from:
   * reads LZ4, Zstandard (needs `pip install zstandard`), uncompressed and gzipped files
   * writes UnionOperations with CustomPhysicalProperties and, when the asset has it,
