@@ -12,7 +12,8 @@ It rebuilds the fuller tool that converter.py was trimmed down from:
 
 Usage
   python union_tool.py                         interactive menu (drag files in, or paste IDs)
-  python union_tool.py convert a.rbxm b.rbxm   convert files
+  python union_tool.py convert a.rbxm b.rbxm   convert files (results go into a new "converted" folder)
+  python union_tool.py convert "C:\\Users\\me\\Downloads"   convert every model file in a folder
   python union_tool.py fetch "8418226035 8418226089" --convert
   python union_tool.py fetch assets.txt --convert --one-model Unions
   python union_tool.py --help                  every option
@@ -363,13 +364,46 @@ def convert_many(items, a, outdir):
     return written
 
 
+OUTPUT_RE = re.compile(r"_(union|parts)( \d+)?\.rbxm$", re.I)
+
+
+def looks_like_model(path):
+    try:
+        with open(path, "rb") as f: head = f.read(14)
+    except OSError:
+        return False
+    return head == MAGIC or head[:2] == b"\x1f\x8b"
+
+
+def folder_files(folder, recursive=False):
+    """Model files in a folder (top level, or every subfolder with recursive), skipping earlier results."""
+    found, other = [], 0
+    for root, dirs, names in os.walk(folder):
+        dirs[:] = [d for d in dirs if d.lower() not in ("converted", "downloaded")] if recursive else []
+        for n in sorted(names):
+            p = os.path.join(root, n)
+            if not OUTPUT_RE.search(n) and looks_like_model(p): found.append(p)
+            else: other += 1
+    return found, other
+
+
 def cmd_convert(a):
-    items = []
+    paths, first_dir = [], None
     for p in a.files:
         p = p.strip().strip("\"'")
-        if not os.path.isfile(p): print(f"  ✗ not found: {p}"); continue
+        if os.path.isdir(p):
+            found, other = folder_files(p, a.recursive)
+            print(f"Folder {p}: {len(found)} model file(s)" + (f", {other} other file(s) skipped" if other else ""))
+            paths += found; first_dir = first_dir or p
+        elif os.path.isfile(p):
+            paths.append(p); first_dir = first_dir or os.path.dirname(os.path.abspath(p))
+        else:
+            print(f"  ✗ not found: {p}")
+    items = []
+    for p in paths:
         with open(p, "rb") as f: items.append((p, f.read()))
-    out = a.output or (os.path.dirname(os.path.abspath(a.files[0])) if a.files else ".")
+    if not items: print("Nothing to convert."); return
+    out = a.output or os.path.join(first_dir or ".", "converted")
     n = convert_many(items, a, out)
     print(f"\nDone: {n} file(s) written to {os.path.abspath(out)}")
 
@@ -393,8 +427,9 @@ def cmd_fetch(a):
         time.sleep(a.delay)
     print(f"Downloaded {len(items)}/{len(ids)} into {os.path.abspath(rawdir)}")
     if a.convert and items:
-        print("Converting…"); n = convert_many(items, a, out)
-        print(f"\nDone: {n} file(s) written to {os.path.abspath(out)}")
+        conv = os.path.join(out, "converted")
+        print("Converting…"); n = convert_many(items, a, conv)
+        print(f"\nDone: {n} file(s) written to {os.path.abspath(conv)}")
 
 
 def add_style_args(p):
@@ -409,7 +444,8 @@ def add_style_args(p):
     g.add_argument("--unanchored", action="store_true"); g.add_argument("--no-collide", action="store_true")
     g.add_argument("--no-shadow", action="store_true"); g.add_argument("--use-part-color", action="store_true")
     o = p.add_argument_group("output")
-    o.add_argument("-o", "--output", help="output folder")
+    o.add_argument("-o", "--output", help="output folder (default: a new 'converted' folder next to the input)")
+    o.add_argument("-r", "--recursive", action="store_true", help="with a folder: also convert files in its subfolders")
     o.add_argument("--one-model", metavar="NAME", help="pack every union into one model file with this name")
     o.add_argument("--parts", action="store_true", help="also save each union's source parts (ChildData) as NAME_parts.rbxm")
     o.add_argument("--raw", action="store_true", help="write uncompressed chunks instead of LZ4")
@@ -418,19 +454,19 @@ def add_style_args(p):
 
 def interactive():
     print("union-converter · PartOperationAsset → UnionOperation\n")
-    print("  1) Convert files (drag them into this window)")
+    print("  1) Convert files or a whole folder (drag them into this window)")
     print("  2) Download assets by ID and convert them (needs an Open Cloud API key)\n")
     choice = input("Choose 1 or 2: ").strip()
     ns = argparse.Namespace(name=None, material="SmoothPlastic", color="163,162,165", size=None, transparency=0.0,
                             collision="Default", render="Precise", unanchored=False, no_collide=False, no_shadow=False,
                             use_part_color=False, output=None, one_model=None, parts=False, raw=False, no_physics=False,
-                            api_key=None, convert=True, delay=0.25)
+                            api_key=None, convert=True, delay=0.25, recursive=False)
     if choice == "2":
         ns.ids = [input("Paste asset IDs or an asset list line: ")]
         if not os.environ.get("ROBLOX_API_KEY"): ns.api_key = input("Open Cloud API key: ").strip()
         cmd_fetch(ns)
     else:
-        print("Drag files here and press Enter (empty line to finish).")
+        print("Drag files or a folder here and press Enter (empty line to finish).")
         files = []
         while True:
             line = input("File: ").strip()
@@ -450,7 +486,7 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("convert", help="convert PartOperationAsset files"); c.add_argument("files", nargs="+"); add_style_args(c)
     f = sub.add_parser("fetch", help="download SolidModel assets by ID (and convert with --convert)")
-    f.add_argument("ids", nargs="+", help="asset IDs, an asset list line, or a .txt file of them")
+    f.add_argument("ids", nargs="+", help="asset IDs, an asset list line, or a .txt file of them; downloads go to OUTPUT/downloaded, conversions to OUTPUT/converted")
     f.add_argument("--api-key", help="Open Cloud API key (or set ROBLOX_API_KEY)")
     f.add_argument("--convert", action="store_true", help="convert everything that downloads")
     f.add_argument("--delay", type=float, default=0.25, help="seconds between requests (default 0.25)")
