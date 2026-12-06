@@ -142,15 +142,81 @@ def _unrot_f32(u):
     return struct.unpack(">f", struct.pack(">I", u))[0]
 
 
+CSG_KEY = bytes([86, 46, 110, 88, 49, 32, 48, 4, 52, 105, 12, 119, 12, 1, 94, 0, 26, 96, 55, 105, 29, 82, 43, 7, 79, 36, 89, 101, 83, 4, 122])
+
+
+def mesh_info(m: bytes):
+    """Exact size of a union mesh: CSGMDL v2/v4 (XOR-obfuscated, 84-byte vertices) or v5 (plain positions)."""
+    if len(m) < 16 or m[:6] != b"\x15\x7d\x29\x15\x75\x6c": return None
+    ver = m[6] ^ 48
+    plain = lambda off, n: bytes(m[off + i] ^ CSG_KEY[(off + i) % 31] for i in range(n))
+    pts = []
+    if ver in (2, 4):
+        if len(m) < 50: return None
+        count, vsize = struct.unpack("<II", plain(42, 8))
+        if vsize != 84 or 50 + count * 84 > len(m): return None
+        pts = [struct.unpack("<3f", plain(50 + i * 84, 12)) for i in range(count)]
+    elif ver == 5:
+        count = struct.unpack_from("<H", m, 10)[0]
+        if 12 + count * 12 > len(m): return None
+        pts = [struct.unpack_from("<3f", m, 12 + i * 12) for i in range(count)]
+    if not pts: return {"version": ver}
+    return {"version": ver, "vertices": len(pts), "size": tuple(max(p[k] for p in pts) - min(p[k] for p in pts) for k in range(3))}
+
+
+NORMALS = [(1, 0, 0), (0, 1, 0), (0, 0, 1), (-1, 0, 0), (0, -1, 0), (0, 0, -1)]
+
+
+def _rot_from_id(i):
+    r, u = NORMALS[(i - 1) // 6], NORMALS[(i - 1) % 6]
+    b = (r[1] * u[2] - r[2] * u[1], r[2] * u[0] - r[0] * u[2], r[0] * u[1] - r[1] * u[0])
+    return (r[0], u[0], b[0], r[1], u[1], b[1], r[2], u[2], b[2])
+
+
+def _lane_i(d, p, n, k, i):
+    q = p + k * 4 * n + i
+    return (d[q] << 24) | (d[q + n] << 16) | (d[q + 2 * n] << 8) | d[q + 3 * n]
+
+
+def _f32(v):  # round a double to float32, as the website does
+    return struct.unpack("<f", struct.pack("<f", v))[0]
+
+
 def summarise(raw: bytes):
+    """Class counts and the bounding box of the parts in a model (ChildData parts sit in the union's own space)."""
     header, chunks = read_chunks(raw)
-    classes = {}
+    classes, cls, cf, sz = {}, {}, {}, {}
     for name, _, d in chunks:
         if name == "INST":
             l = struct.unpack_from("<I", d, 4)[0]
-            cn = d[8:8 + l].decode("utf-8", "replace")
-            classes[cn] = classes.get(cn, 0) + struct.unpack_from("<I", d, 9 + l)[0]
-    return {"instances": header["instances"], "classes": classes}
+            cn = d[8:8 + l].decode("utf-8", "replace"); n = struct.unpack_from("<I", d, 9 + l)[0]
+            classes[cn] = classes.get(cn, 0) + n
+            cls[struct.unpack_from("<I", d, 0)[0]] = (cn, n)
+    for name, _, d in chunks:
+        if name != "PROP": continue
+        ci, l = struct.unpack_from("<II", d, 0)
+        if ci not in cls: continue
+        pn, t, p, n = d[8:8 + l].decode("utf-8", "replace"), d[8 + l], 9 + l, cls[ci][1]
+        if pn == "size" and t == 0x0E:
+            sz[ci] = [tuple(_unrot_f32(_lane_i(d, p, n, a, i)) for a in range(3)) for i in range(n)]
+        if pn == "CFrame" and t == 0x10:
+            rots = []
+            for _ in range(n):
+                rid = d[p]; p += 1
+                if rid == 0: rots.append(struct.unpack_from("<9f", d, p)); p += 36
+                else: rots.append(_rot_from_id(rid))
+            cf[ci] = [(R, tuple(_unrot_f32(_lane_i(d, p, n, a, i)) for a in range(3))) for i, R in enumerate(rots)]
+    lo, hi, parts = [float("inf")] * 3, [float("-inf")] * 3, 0
+    for ci, (cn, n) in cls.items():
+        if cn == "NegateOperation" or ci not in cf or ci not in sz: continue
+        for i in range(n):
+            (R, pos), s = cf[ci][i], sz[ci][i]
+            for a in range(3):
+                e = (abs(R[3 * a]) * s[0] + abs(R[3 * a + 1]) * s[1] + abs(R[3 * a + 2]) * s[2]) / 2
+                lo[a] = min(lo[a], pos[a] - e); hi[a] = max(hi[a], pos[a] + e)
+            parts += 1
+    bounds = {"size": tuple(hi[a] - lo[a] for a in range(3)), "parts": parts} if parts else None
+    return {"instances": header["instances"], "classes": classes, "bounds": bounds}
 
 
 def parse_asset(raw: bytes) -> dict:
@@ -188,6 +254,13 @@ def parse_asset(raw: bytes) -> dict:
     if r["child"][:14] == MAGIC:
         try: r["parts"] = summarise(r["child"])
         except Exception: pass
+    b = r["parts"] and r["parts"]["bounds"]
+    r["parts_size"] = b["size"] if b and all(0 < v < 1e6 for v in b["size"]) else None
+    try: r["mesh_info"] = mesh_info(r["mesh"])
+    except Exception: r["mesh_info"] = None
+    ms = r["mesh_info"] and r["mesh_info"].get("size")
+    r["mesh_size"] = ms if ms and all(0 < v < 1e6 for v in ms) else None
+    if r["name"] == "Instance": r["name"] = "Union"   # PartOperationAssets keep Roblox's default name
     return r
 
 
@@ -322,7 +395,8 @@ def safe(s): return re.sub(r"\s+", " ", re.sub(r"[^\w .-]+", " ", s)).strip() or
 
 def union_from(asset, a, rename=None):
     color = tuple(int(v) for v in a.color.split(","))
-    size = asset["size"] if (asset["size"] and not a.size) else tuple(float(v) for v in (a.size or "1,2.5,2.5").split(","))
+    known = asset["size"] or asset["mesh_size"] or asset["parts_size"]
+    size = known if (known and not a.size) else tuple(float(v) for v in (a.size or "1,2.5,2.5").split(","))
     mat = a.material if str(a.material).isdigit() else MATERIALS.get(a.material)
     if mat is None: raise SystemExit(f"unknown material {a.material!r}; try one of: {', '.join(MATERIALS)}")
     return {"mesh": asset["mesh"], "child": asset["child"], "name": rename or a.name or asset["name"], "size": size,
@@ -344,7 +418,7 @@ def convert_many(items, a, outdir):
         if not asset["mesh"]:
             print(f"  ✗ {label}: no MeshData, skipped"); continue
         stem = os.path.splitext(os.path.basename(label))[0]
-        base = f"{asset['name']} {stem}" if stem.isdigit() else stem if not re.fullmatch(r"[0-9a-f]{24,}", stem, re.I) else asset["name"]
+        base = f"{asset['name']} {stem}" if stem.isdigit() else f"{asset['name']} {stem[:8]}" if re.fullmatch(r"[0-9a-f]{24,}", stem, re.I) else stem
         base = safe(base); nm = base; k = 2
         while nm in used: nm = f"{base} {k}"; k += 1
         used.add(nm)
@@ -352,6 +426,9 @@ def convert_many(items, a, outdir):
         extra = []
         if asset["physics"] and not a.no_physics: extra.append("collision data kept")
         if asset["parts"]: extra.append(f"{asset['parts']['instances']} source parts")
+        if not asset["size"] and not a.size:
+            if asset["mesh_size"]: extra.append("size {:.3g} x {:.3g} x {:.3g} from mesh".format(*asset["mesh_size"]))
+            elif asset["parts_size"]: extra.append("size {:.3g} x {:.3g} x {:.3g} from parts".format(*asset["parts_size"]))
         print(f"  ✓ {label}: {asset['name']!r}, mesh {len(asset['mesh'])} B" + (f" ({', '.join(extra)})" if extra else ""))
         if not a.one_model:
             with open(os.path.join(outdir, nm + "_union.rbxm"), "wb") as f: f.write(build_model([u], compress=not a.raw)); written += 1
@@ -437,7 +514,7 @@ def add_style_args(p):
     g.add_argument("--name", help="name for every union (default: each asset's own)")
     g.add_argument("--material", default="SmoothPlastic", help="material name or enum number (default SmoothPlastic)")
     g.add_argument("--color", default="163,162,165", help="r,g,b 0-255 (default 163,162,165)")
-    g.add_argument("--size", help="x,y,z studs; default: the file's own size, else 1,2.5,2.5")
+    g.add_argument("--size", help="x,y,z studs; default: the stored size, else measured from the mesh, else from the source parts, else 1,2.5,2.5")
     g.add_argument("--transparency", type=float, default=0.0)
     g.add_argument("--collision", default="Default", help="Default, Hull, Box or Precise")
     g.add_argument("--render", default="Precise", help="Automatic, Precise or Performance")
