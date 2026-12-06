@@ -118,7 +118,7 @@ main{padding:24px max(2.4vw,16px) 0;display:grid;gap:36px;align-content:start}
       <small>PartOperationAsset → UnionOperation</small>
       <h1>Bring stored unions back into Studio</h1>
       <p>Drop in SolidModel files or paste a list of asset IDs. You get real UnionOperations, with their collision data and source parts when the asset has them. Everything runs in your browser.</p>
-      <div class="acts"><label class="btn" for="pick">Add files</label><a class="btn sec" href="#bulk">Bulk download</a></div>
+      <div class="acts"><label class="btn" for="pick">Add files</label><button class="btn sec" type="button" data-act="folder">Convert a folder</button><a class="btn sec" href="#bulk">Bulk download</a></div>
     </div>
     <svg class="bench" viewBox="20 40 520 180" role="img" aria-label="A cube plus a sphere makes a union">
       <defs>
@@ -155,6 +155,9 @@ main{padding:24px max(2.4vw,16px) 0;display:grid;gap:36px;align-content:start}
 .drop:hover,.drop.over{border-color:var(--acc);box-shadow:0 0 0 4px var(--glow)}
 .drop strong{display:block;font-family:var(--hf);font-size:19px;font-weight:800}.drop span{color:var(--mute);font-size:14px}
 .drop input{position:absolute;width:1px;height:1px;opacity:0}
+.pickrow{display:flex;flex-wrap:wrap;gap:8px;margin:12px 18px 0}
+.folderbar{margin:12px 18px 0;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--sel);font-size:14px}
+.folderbar svg{width:20px;height:20px;flex:none;color:var(--acc)}.folderbar span{flex:1;overflow-wrap:anywhere}
 kbd{font-family:var(--mono);font-size:12px;border:1px solid var(--line);border-radius:4px;padding:1px 5px;background:var(--card)}
 .queue{list-style:none;margin:0;padding:6px 18px 4px}
 .empty{color:var(--mute);font-size:14px;padding:16px 0 12px}
@@ -186,8 +189,10 @@ kbd{font-family:var(--mono);font-size:12px;border:1px solid var(--line);border-r
       <label class="drop" id="drop">
         <input type="file" id="pick" multiple>
         <strong>Drop PartOperationAsset files</strong>
-        <span>.rbxm, or files saved straight from Roblox, several at once. Drop or <kbd>Ctrl</kbd>+<kbd>V</kbd> an asset list to fill Bulk download.</span>
+        <span>.rbxm, or files saved straight from Roblox, several at once, or a whole folder. Drop or <kbd>Ctrl</kbd>+<kbd>V</kbd> an asset list to fill Bulk download.</span>
       </label>
+      <div class="pickrow"><label class="btn sec sm" for="pick">Add files</label><button class="btn sec sm" type="button" data-act="folder">Convert a folder…</button><input type="file" id="pickdir" webkitdirectory multiple hidden></div>
+      <div class="folderbar" id="folderbar" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><span id="foldertext"></span><button class="ib" id="folderclear" type="button">Stop using folder</button></div>
       <ul class="queue" id="queue"></ul>
       <div class="key" id="key" hidden><span><i style="background:var(--lz)"></i>LZ4</span><span><i style="background:var(--zs)"></i>Zstandard</span><span><i style="background:var(--raw)"></i>uncompressed</span><span>chunk width = decoded bytes</span></div>
     </div>
@@ -299,6 +304,8 @@ textarea{width:100%;min-height:120px;border:1px solid var(--line);border-radius:
         <div class="meter" id="idmeter" hidden><i style="width:0"></i></div>
         <div class="btns"><button class="btn sm" id="dlall" disabled>Download all</button><button class="btn sec sm" id="dlnext" disabled>Next 10</button><button class="btn sec sm" id="idcopy" disabled>Copy links</button><button class="btn sec sm" id="idclear" disabled>Clear</button></div>
         <p class="note">Downloads use your own Roblox login, so be signed in to roblox.com in this browser. "Download all" opens each asset in a new tab; the first time, allow pop-ups for this site when your browser asks, then press it again.</p>
+        <p class="note"><b>Everything in one folder:</b> your browser saves every download to its Downloads folder. When they finish, press <b>Convert a folder</b> and pick that folder: model files are picked out, everything else is skipped, and the converted files go into a new <b>converted</b> folder inside it.</p>
+        <div class="btns"><button class="btn sec sm" type="button" data-act="folder">Convert a folder…</button></div>
       </div>
     </div>
     <div class="card">
@@ -782,7 +789,30 @@ let depth = 0;
 addEventListener('dragenter', e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { depth++; $('veil').classList.add('on'); } });
 addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('veil').classList.remove('on'); } });
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', e => { e.preventDefault(); depth = 0; $('veil').classList.remove('on'); if (e.dataTransfer?.files?.length) addFiles([...e.dataTransfer.files]); });
+addEventListener('drop', e => {
+  e.preventDefault(); depth = 0; $('veil').classList.remove('on');
+  const dt = e.dataTransfer; if (!dt) return;
+  const entries = [...(dt.items || [])].map(i => i.webkitGetAsEntry ? i.webkitGetAsEntry() : null);
+  if (!entries.some(x => x && x.isDirectory)) { if (dt.files.length) addFiles([...dt.files]); return; }
+  (async () => {
+    const loose = [];
+    for (const en of entries) {
+      if (!en) continue;
+      if (en.isDirectory) await takeFolder(en.name, await readDir(en), null);
+      else loose.push(await new Promise((res, rej) => en.file(res, rej)));
+    }
+    if (loose.length) await addFiles(loose);
+  })().catch(err => toast('Could not read the dropped folder: ' + (err.message || err), 'bad'));
+});
+async function readDir(dirEntry) {
+  const reader = dirEntry.createReader(), out = [];
+  for (;;) {
+    const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+    if (!batch.length) break;
+    for (const en of batch) if (en.isFile) out.push(await new Promise((res, rej) => en.file(res, rej)));
+  }
+  return out;
+}
 $('queue').addEventListener('input', e => { const i = e.target.closest('.nm'); if (!i) return; const f = files.find(x => x.id === +i.dataset.id); if (f) f.rename = i.value; });
 $('queue').addEventListener('click', e => {
   const b = e.target.closest('.ib'); if (!b) return;
@@ -808,6 +838,45 @@ function outName(f) {
   const nm = (f.rename || '').trim() || f.asset.name;
   return /^\d+$/.test(stem) ? `${nm} ${stem}` : /^[0-9a-f]{24,}$/i.test(stem) || /^asset( \(\d+\))?$/i.test(stem) || f.rename ? nm : stem;
 }
+// ---- folders ----
+const canPickDir = typeof window.showDirectoryPicker === 'function' && !framed;
+let outDir = null, folderName = '';
+const isOutput = n => /_(union|parts)( \d+)?\.rbxm$/i.test(n);
+async function looksLikeModel(file) {
+  try { const h = new Uint8Array(await file.slice(0, 14).arrayBuffer()); return RBX.hasMagic(h) || (h[0] === 0x1f && h[1] === 0x8b); } catch (e) { return false; }
+}
+function folderBar() {
+  $('folderbar').hidden = !folderName;
+  if (folderName) $('foldertext').innerHTML = outDir
+    ? `Folder <b>${esc(folderName)}</b> · converted files go into <b>${esc(folderName)}/converted</b>`
+    : `Folder <b>${esc(folderName)}</b> · results download as <b>${esc(safe(folderName))}_converted.zip</b>, which unzips into a new folder`;
+}
+async function takeFolder(name, list, dirHandle) {
+  const models = []; let other = 0;
+  for (const f of list) { if (!isOutput(f.name) && await looksLikeModel(f)) models.push(f); else other++; }
+  if (!models.length) { toast(`No Roblox model files in "${name}"${other ? ` (${other} other file${other === 1 ? '' : 's'})` : ''}.`, 'bad'); return; }
+  outDir = dirHandle || null; folderName = name; folderBar();
+  toast(`Found ${models.length} model file${models.length === 1 ? '' : 's'} in "${name}"${other ? `; skipped ${other} other file${other === 1 ? '' : 's'}` : ''}`, 'ok');
+  await addFiles(models);
+}
+async function openFolder() {
+  if (!canPickDir) { $('pickdir').click(); return; }
+  let dir;
+  try { dir = await window.showDirectoryPicker({ id: 'unionconv', mode: 'readwrite' }); }
+  catch (e) { if (e && e.name === 'AbortError') return; $('pickdir').click(); return; }
+  const list = [];
+  for await (const hnd of dir.values()) if (hnd.kind === 'file') { try { list.push(await hnd.getFile()); } catch (e) {} }
+  await takeFolder(dir.name, list, dir);
+}
+document.querySelectorAll('[data-act=folder]').forEach(b => b.addEventListener('click', openFolder));
+$('pickdir').addEventListener('change', e => {
+  const all = [...e.target.files]; e.target.value = '';
+  if (!all.length) return;
+  const name = (all[0].webkitRelativePath || '').split('/')[0] || 'folder';
+  takeFolder(name, all.filter(f => (f.webkitRelativePath || f.name).split('/').length <= 2), null);
+});
+$('folderclear').addEventListener('click', () => { outDir = null; folderName = ''; folderBar(); toast('Results will download normally again'); });
+
 async function convert(list, single) {
   const r = list.filter(f => f.asset && !f.error && !f.skip);
   if (!r.length) { setStatus('Nothing to convert: every file has a problem.', 'bad'); return; }
@@ -820,12 +889,21 @@ async function convert(list, single) {
   } else r.forEach(f => out.push({ name: uniq(safe(outName(f)) + '_union') + '.rbxm', data: RBX.buildModel([unionOf(f)], z) }));
   if ($('o-parts').checked) r.forEach(f => { if (RBX.hasMagic(f.asset.childData)) out.push({ name: uniq(safe(outName(f)) + '_parts') + '.rbxm', data: f.asset.childData }); });
   const label = `${out.length} file${out.length > 1 ? 's' : ''} (${kb(out.reduce((s, f) => s + f.data.length, 0))})`;
+  if (outDir) {
+    try {
+      const sub = await outDir.getDirectoryHandle('converted', { create: true });
+      for (const f of out) { const fh = await sub.getFileHandle(f.name, { create: true }); const w = await fh.createWritable(); await w.write(f.data); await w.close(); }
+      setStatus(`Saved ${label} into ${folderName}/converted.`, 'ok'); toast(`Saved ${label} into ${folderName}/converted`, 'ok'); return;
+    } catch (e) { toast('Could not write into the folder (' + ((e && e.message) || e) + '), so downloading instead.', 'bad'); }
+  }
+  const zipBase = folderName ? safe(folderName) + '_converted' : '';
+  const zipped = zipBase ? out.map(f => ({ name: zipBase + '/' + f.name, data: f.data })) : out;
   try {
     const dl = await getDownloads();
-    if (!dl && !framed) { out.length === 1 ? linkSave(out[0].name, out[0].data) : linkSave('unions.zip', RBX.zip(out)); setStatus(`Saved ${label}.`, 'ok'); toast(`Saved ${label}`, 'ok'); return; }
+    if (!dl && !framed) { out.length === 1 && !zipBase ? linkSave(out[0].name, out[0].data) : linkSave(zipBase ? zipBase + '.zip' : 'unions.zip', RBX.zip(zipped)); setStatus(`Saved ${label}.`, 'ok'); toast(`Saved ${label}`, 'ok'); return; }
     if (!dl) { setStatus('Saving is not available in this view. Open the page in a browser on a computer.', 'bad'); return; }
-    const zipName = out.length === 1 ? out[0].name.replace(/\.rbxm$/, '.zip') : 'unions.zip';
-    const res = await dl.save({ filename: zipName, data: RBX.zip(out) });
+    const zipName = zipBase ? zipBase + '.zip' : out.length === 1 ? out[0].name.replace(/\.rbxm$/, '.zip') : 'unions.zip';
+    const res = await dl.save({ filename: zipName, data: RBX.zip(zipped) });
     setStatus(res && res.status === 'delivered' ? `Sent ${label}.` : `Saved ${label} in ${zipName}.`, 'ok'); toast(`Saved ${zipName}. Unzip it, then Insert from File in Studio.`, 'ok');
   } catch (e) {
     const code = e && e.code;
