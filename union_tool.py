@@ -16,9 +16,12 @@ Usage
   python union_tool.py convert "C:\\Users\\me\\Downloads"   convert every model file in a folder
   python union_tool.py fetch "8418226035 8418226089" --convert
   python union_tool.py fetch assets.txt --convert --one-model Unions
+  python union_tool.py cloud --help            Roblox Open Cloud: data stores, messaging, Luau, bans,
+                                               uploads, place publishing, and any API by its ID
+  python union_tool.py cloud ops datastore     search every Open Cloud operation
   python union_tool.py --help                  every option
 """
-import argparse, gzip, io, json, os, re, struct, sys, time, urllib.error, urllib.request, zipfile
+import argparse, gzip, io, json, os, re, struct, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
 MAGIC = b"<roblox!\x89\xff\r\n\x1a\n"
 API = os.environ.get("UNION_TOOL_API", "https://apis.roblox.com/asset-delivery-api/v1/assetId/")
@@ -509,6 +512,325 @@ def cmd_fetch(a):
         print(f"\nDone: {n} file(s) written to {os.path.abspath(conv)}")
 
 
+# ================================================================ Roblox Open Cloud
+# Every Open Cloud API that accepts an API key, plus shortcuts for the common jobs. The key comes from
+# --api-key or the ROBLOX_API_KEY environment variable and is sent only to Roblox (*.roblox.com).
+SPEC_URL = "https://raw.githubusercontent.com/Roblox/creator-docs/main/content/en-us/reference/cloud/openapi.json"
+CLOUD_BASE = os.environ.get("STUDLAB_CLOUD_BASE", "https://{host}.roblox.com")
+UPLOAD_MIME = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "bmp": "image/bmp", "tga": "image/tga",
+               "mp3": "audio/mpeg", "ogg": "audio/ogg", "wav": "audio/wav", "flac": "audio/flac", "fbx": "model/fbx",
+               "glb": "model/gltf-binary", "gltf": "model/gltf+json", "rbxm": "model/x-rbxm", "rbxmx": "model/x-rbxm",
+               "mp4": "video/mp4", "mov": "video/mov"}
+
+
+class CloudError(RuntimeError):
+    pass
+
+
+def _key(a):
+    k = getattr(a, "api_key", None) or os.environ.get("ROBLOX_API_KEY")
+    if not k: raise SystemExit("an Open Cloud API key is needed: pass --api-key or set ROBLOX_API_KEY")
+    return k
+
+
+def _explain(status, data):
+    msg = ""
+    if isinstance(data, dict):
+        msg = data.get("message") or (data.get("errors") or [{}])[0].get("message", "") or data.get("error", "")
+    if status == 401: return f"Roblox refused the key ({msg}). Check it is correct, not expired, and that its Accepted IP addresses include this computer."
+    if status == 403: return f"The key isn't allowed to do this ({msg}). Add the needed permission for this experience in the Creator Dashboard."
+    if status == 404: return f"Not found. {msg}".strip()
+    if status == 429: return "Rate limited by Roblox. Wait a minute and try again."
+    return msg or f"HTTP {status}"
+
+
+def cloud_request(key, method, path, host="apis", query=None, body=None, ctype=None, tries=4):
+    """Call an Open Cloud endpoint. body: dict/list (sent as JSON) or bytes (sent as ctype). Returns (status, data, raw)."""
+    q = []
+    for k, v in (query or {}).items():
+        if v is None or v == "": continue
+        for x in (v if isinstance(v, list) else [v]): q.append((k, "true" if x is True else "false" if x is False else str(x)))
+    url = CLOUD_BASE.format(host=host) + path + ("?" + urllib.parse.urlencode(q) if q else "")
+    headers = {"x-api-key": key, "User-Agent": "studlab-union-tool/3"}
+    data = None
+    if body is not None and not isinstance(body, (bytes, bytearray)):
+        data = json.dumps(body).encode(); headers["Content-Type"] = ctype or "application/json"
+    elif body is not None:
+        data = bytes(body); headers["Content-Type"] = ctype or "application/octet-stream"
+    for attempt in range(tries):
+        req = urllib.request.Request(url, data=data, method=method.upper(), headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                raw = r.read(); status = r.status
+        except urllib.error.HTTPError as e:
+            raw = e.read(); status = e.code
+            if status == 429 and attempt < tries - 1:
+                time.sleep(float(e.headers.get("Retry-After") or 2 ** attempt)); continue
+        try: parsed = json.loads(raw) if raw.strip()[:1] in (b"{", b"[") else None
+        except ValueError: parsed = None
+        if status >= 400: raise CloudError(f"{status}: {_explain(status, parsed or {'message': raw[:300].decode('utf-8', 'replace')})}")
+        return status, parsed, raw
+
+
+def _v2(key, method, path, **kw):
+    return cloud_request(key, method, "/cloud/v2" + path, **kw)[1] or {}
+
+
+def _pages(key, path, field, query=None, limit=10000):
+    out, token = [], None
+    while True:
+        d = _v2(key, "GET", path, query={"maxPageSize": 100, **(query or {}), "pageToken": token})
+        out += d.get(field) or []; token = d.get("nextPageToken")
+        if not token or len(out) >= limit: return out
+
+
+def _multipart(fields, files):
+    boundary = "----studlab" + os.urandom(8).hex(); parts = []
+    for name, value in fields.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n'.encode() + value.encode() + b"\r\n")
+    for name, (fname, mime, data) in files.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{fname}"\r\nContent-Type: {mime}\r\n\r\n'.encode() + data + b"\r\n")
+    return b"".join(parts) + f"--{boundary}--\r\n".encode(), f"multipart/form-data; boundary={boundary}"
+
+
+def _yes(a, what):
+    if getattr(a, "yes", False): return True
+    if not sys.stdin.isatty(): raise SystemExit(f"refusing to {what} without --yes")
+    return input(f"{what}? Type yes to continue: ").strip().lower() in ("y", "yes")
+
+
+def _out(obj):
+    print(json.dumps(obj, indent=2, ensure_ascii=False))
+
+
+def _value(s):
+    try: return json.loads(s)
+    except ValueError: return s
+
+
+def _seconds(s):
+    if not s or s.lower() in ("perm", "permanent", "forever"): return None
+    m = re.fullmatch(r"(\d+)\s*([smhdw]?)", s.strip().lower())
+    if not m: raise SystemExit("durations look like 3600, 30m, 12h, 7d or 2w")
+    return int(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
+
+
+# ---------- the spec (for `cloud ops` and `cloud call`) ----------
+def load_spec(refresh=False):
+    path = os.environ.get("STUDLAB_SPEC") or os.path.join(os.path.expanduser("~"), ".studlab", "openapi.json")
+    if refresh or not os.path.exists(path):
+        print("Downloading Roblox's Open Cloud reference…", file=sys.stderr)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f: f.write(_get(SPEC_URL))
+    spec = json.load(open(path, encoding="utf-8"))
+    ops = []
+    for p, item in spec["paths"].items():
+        for m, op in item.items():
+            if m not in ("get", "post", "put", "patch", "delete"): continue
+            sec = {k for d in op.get("security", spec.get("security", [])) for k in d}
+            if "roblox-api-key" not in sec: continue
+            server = (op.get("servers") or item.get("servers") or [{"url": "https://apis.roblox.com"}])[0]["url"]
+            host = re.match(r"https://([a-z0-9-]+)\.roblox\.com", server).group(1)
+            params = [x for x in item.get("parameters", []) + op.get("parameters", []) if "$ref" not in x]
+            ops.append({"id": op.get("operationId", f"{m}_{p}"), "method": m.upper(), "path": p, "host": host,
+                        "summary": op.get("summary", ""), "tag": (op.get("tags") or ["Other"])[0],
+                        "scopes": sorted({x["name"] for x in op.get("x-roblox-scopes", [])}),
+                        "params": [(x["name"], x["in"], bool(x.get("required") or x["in"] == "path")) for x in params if x.get("in") != "cookie"],
+                        "body": next(iter((op.get("requestBody") or {}).get("content") or {}), None)})
+    return ops
+
+
+def cmd_cloud(a):
+    k = lambda: _key(a)
+    w = a.what
+    if w == "ops":
+        ops = load_spec(a.refresh); words = [x.lower() for x in (a.search or [])]
+        hits = [o for o in ops if all(x in f"{o['id']} {o['summary']} {o['path']} {o['tag']} {' '.join(o['scopes'])}".lower() for x in words)]
+        for o in hits: print(f"{o['method']:6} {o['id']:58} {o['host'] + ':' if o['host'] != 'apis' else ''}{o['path']}")
+        print(f"\n{len(hits)} of {len(ops)} operations. Run one with: cloud call OPERATION name=value ...", file=sys.stderr)
+    elif w == "call":
+        ops = {o["id"]: o for o in load_spec()}
+        o = ops.get(a.operation) or next((x for x in ops.values() if x["id"].lower() == a.operation.lower()), None)
+        if not o: raise SystemExit(f"unknown operation {a.operation}; list them with: cloud ops SEARCH")
+        given = dict(x.split("=", 1) for x in a.params)
+        path, query, headers = o["path"], {}, {}
+        for name, where, req in o["params"]:
+            v = given.pop(name, None)
+            if v is None:
+                if req: raise SystemExit(f"{name} is required ({where}); pass {name}=VALUE")
+                continue
+            if where == "path": path = path.replace("{" + name + "}", urllib.parse.quote(v, safe=""))
+            elif where == "query": query[name] = v
+        if given: raise SystemExit("unknown parameters: " + ", ".join(given) + "; this operation takes: " + ", ".join(p[0] for p in o["params"]))
+        body, ctype = None, None
+        if a.file:
+            body = open(a.file, "rb").read(); ctype = o["body"] or "application/octet-stream"
+        elif a.body is not None:
+            body = json.load(open(a.body[1:], encoding="utf-8")) if a.body.startswith("@") else json.loads(a.body)
+        if o["method"] != "GET" and not _yes(a, f"Send {o['method']} {path}"): return
+        status, data, raw = cloud_request(k(), o["method"], path, host=o["host"], query=query, body=body, ctype=ctype)
+        if a.save: open(a.save, "wb").write(raw); print(f"saved {len(raw)} bytes to {a.save}")
+        elif data is not None: _out(data)
+        else: print(raw.decode("utf-8", "replace") or f"HTTP {status}")
+    elif w == "raw":
+        body = None
+        if a.body is not None: body = json.load(open(a.body[1:], encoding="utf-8")) if a.body.startswith("@") else json.loads(a.body)
+        if a.file: body = open(a.file, "rb").read()
+        if a.method.upper() != "GET" and not _yes(a, f"Send {a.method.upper()} {a.path}"): return
+        _, data, raw = cloud_request(k(), a.method, a.path, host=a.host, query=dict(x.split("=", 1) for x in a.query or []), body=body)
+        _out(data) if data is not None else print(raw.decode("utf-8", "replace"))
+    elif w == "datastore":
+        u, base = a.universe, f"/universes/{a.universe}/data-stores"
+        if a.action == "list":
+            for d in _pages(k(), base, "dataStores"): print(d.get("id"))
+            return
+        if not a.store: raise SystemExit("name the data store")
+        sc = f"{base}/{urllib.parse.quote(a.store, safe='')}/scopes/{urllib.parse.quote(a.scope, safe='')}/entries"
+        if a.action == "keys":
+            q = {"filter": f'id.startsWith("{a.prefix}")'} if a.prefix else None
+            for e in _pages(k(), sc, "dataStoreEntries", q): print(e.get("id"))
+        elif a.action == "export":
+            keys = [e["id"] for e in _pages(k(), sc, "dataStoreEntries")]; out = {}
+            for i, key in enumerate(keys, 1):
+                out[key] = _v2(k(), "GET", f"{sc}/{urllib.parse.quote(key, safe='')}").get("value")
+                print(f"\r  {i}/{len(keys)}", end="", file=sys.stderr)
+            dest = a.output or f"{safe(a.store)}-{safe(a.scope)}.json"
+            json.dump({"universe": u, "dataStore": a.store, "scope": a.scope, "entries": out}, open(dest, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+            print(f"\nExported {len(keys)} entries to {os.path.abspath(dest)}")
+        else:
+            if not a.key: raise SystemExit("name the entry key")
+            ep = f"{sc}/{urllib.parse.quote(a.key, safe='')}"
+            if a.action == "get": _out(_v2(k(), "GET", ep))
+            elif a.action == "set":
+                if a.value is None: raise SystemExit("give the value (JSON or text)")
+                body = {"value": _value(a.value)}
+                if a.users: body["users"] = ["users/" + x for x in a.users.split(",") if x]
+                if _yes(a, f"Overwrite {a.key} in {a.store}"): _out(_v2(k(), "PATCH", ep, query={"allowMissing": True}, body=body))
+            elif a.action == "increment":
+                _out(_v2(k(), "POST", ep + ":increment", body={"amount": int(a.value or 1)}))
+            elif a.action == "delete":
+                if _yes(a, f"Delete {a.key} from {a.store}"): _v2(k(), "DELETE", ep); print("deleted")
+            elif a.action == "revisions":
+                for r in _pages(k(), ep + ":listRevisions", "dataStoreEntries", limit=200): print(r.get("revisionId"), r.get("revisionCreateTime"))
+    elif w == "ordered":
+        base = f"/universes/{a.universe}/ordered-data-stores/{urllib.parse.quote(a.store, safe='')}/scopes/{urllib.parse.quote(a.scope, safe='')}/entries"
+        if a.action == "list":
+            for i, e in enumerate(_pages(k(), base, "orderedDataStoreEntries", {"orderBy": None if a.ascending else "value desc"}, limit=a.limit), 1): print(f"{i:4}. {e['id']}  {e.get('value')}")
+        elif a.action == "set": _out(_v2(k(), "PATCH", f"{base}/{urllib.parse.quote(a.key, safe='')}", query={"allowMissing": True}, body={"value": int(a.value)}))
+        elif a.action == "increment": _out(_v2(k(), "POST", f"{base}/{urllib.parse.quote(a.key, safe='')}:increment", body={"amount": int(a.value)}))
+        elif a.action == "delete":
+            if _yes(a, f"Delete {a.key}"): _v2(k(), "DELETE", f"{base}/{urllib.parse.quote(a.key, safe='')}"); print("deleted")
+    elif w == "memory":
+        base = f"/universes/{a.universe}/memory-store"
+        if a.action == "flush":
+            if _yes(a, "Flush the whole memory store (every sorted map and queue)"): _out(_v2(k(), "POST", base + ":flush", query={"scope": "LIVE"}))
+            return
+        if not a.name: raise SystemExit("name the sorted map or queue")
+        sm, qu = f"{base}/sorted-maps/{urllib.parse.quote(a.name, safe='')}/items", f"{base}/queues/{urllib.parse.quote(a.name, safe='')}/items"
+        if a.action == "map-list": _out(_pages(k(), sm, "memoryStoreSortedMapItems", limit=1000))
+        elif a.action == "map-set": _out(_v2(k(), "PATCH", f"{sm}/{urllib.parse.quote(a.key, safe='')}", query={"allowMissing": True}, body={"value": _value(a.value), "ttl": f"{a.ttl}s"}))
+        elif a.action == "map-delete":
+            if _yes(a, f"Delete {a.key}"): _v2(k(), "DELETE", f"{sm}/{urllib.parse.quote(a.key, safe='')}"); print("deleted")
+        elif a.action == "queue-add": _out(_v2(k(), "POST", qu, body={"data": _value(a.value), "ttl": f"{a.ttl}s", "priority": a.priority}))
+        elif a.action == "queue-read":
+            d = _v2(k(), "GET", qu + ":read", query={"count": a.count, "invisibilityWindow": "30s"}); _out(d)
+            if a.discard and d.get("readId"): _v2(k(), "POST", qu + ":discard", body={"readId": d["readId"]}); print("discarded", file=sys.stderr)
+    elif w == "message":
+        _v2(k(), "POST", f"/universes/{a.universe}:publishMessage", body={"topic": a.topic, "message": a.message}); print("published")
+    elif w == "restart":
+        body = {"closeAllVersions": a.all_versions, "bleedOffServers": bool(a.bleed)}
+        if a.places: body["placeIds"] = [int(x) for x in a.places.split(",")]
+        if a.bleed: body["bleedOffDurationMinutes"] = a.bleed
+        if _yes(a, "Restart servers"): _v2(k(), "POST", f"/universes/{a.universe}:restartServers", body=body); print("restart requested")
+    elif w == "luau":
+        script = open(a.script, encoding="utf-8").read() if os.path.isfile(a.script) else a.script
+        path = f"/universes/{a.universe}/places/{a.place}" + (f"/versions/{a.version}" if a.version else "") + "/luau-execution-session-tasks"
+        task = _v2(k(), "POST", path, body={"script": script, "timeout": f"{a.timeout}s"}); t0 = time.time()
+        while task.get("state") not in ("COMPLETE", "FAILED", "CANCELLED"):
+            print(f"\r  {task.get('state', 'QUEUED')} {int(time.time() - t0)} s", end="", file=sys.stderr); time.sleep(2)
+            task = _v2(k(), "GET", "/" + task["path"])
+        print(file=sys.stderr)
+        try:
+            logs = _v2(k(), "GET", "/" + task["path"] + "/logs", query={"view": "FLAT"})
+            for entry in logs.get("luauExecutionSessionTaskLogs") or []:
+                for m in entry.get("messages") or []: print(m)
+        except CloudError: pass
+        if task.get("error"): print("error:", task["error"].get("message", task["error"]))
+        if (task.get("output") or {}).get("results") is not None: print("returned:", json.dumps(task["output"]["results"]))
+        print(task.get("state"))
+    elif w in ("ban", "unban"):
+        path = f"/universes/{a.universe}" + (f"/places/{a.place}" if a.place else "") + f"/user-restrictions/{a.user}"
+        if w == "unban":
+            g = {"active": False}
+        else:
+            g = {"active": True, "displayReason": a.reason or "", "privateReason": a.private or "", "excludeAltAccounts": a.no_alts}
+            secs = _seconds(a.duration)
+            if secs: g["duration"] = f"{secs}s"
+        if _yes(a, f"{'Ban' if w == 'ban' else 'Unban'} user {a.user}"):
+            _out(_v2(k(), "PATCH", path, query={"updateMask": "gameJoinRestriction"}, body={"gameJoinRestriction": g}))
+    elif w == "bans":
+        if a.logs:
+            for l in _pages(k(), f"/universes/{a.universe}/user-restrictions:listLogs", "logs", limit=500):
+                print(l.get("createTime"), l.get("user"), "ban" if l.get("active") else "unban", l.get("duration") or "", l.get("displayReason") or "")
+        else:
+            for r in _pages(k(), f"/universes/{a.universe}/user-restrictions", "userRestrictions"):
+                g = r.get("gameJoinRestriction") or {}
+                if g.get("active"): print(r.get("user"), g.get("duration") or "permanent", g.get("startTime"), g.get("displayReason") or "")
+    elif w == "upload":
+        data = open(a.file, "rb").read(); ext = a.file.rsplit(".", 1)[-1].lower()
+        creator = {"groupId": str(a.group)} if a.group else {"userId": str(a.user)}
+        if not (a.group or a.user): raise SystemExit("say who owns it: --user ID or --group ID")
+        req = {"assetType": a.type, "displayName": a.name or os.path.splitext(os.path.basename(a.file))[0][:50], "description": a.description or "", "creationContext": {"creator": creator}}
+        body, ctype = _multipart({"request": json.dumps(req)}, {"fileContent": (os.path.basename(a.file), UPLOAD_MIME.get(ext, "application/octet-stream"), data)})
+        _, op, _ = cloud_request(k(), "POST", "/assets/v1/assets", body=body, ctype=ctype); t0 = time.time()
+        while not op.get("done"):
+            time.sleep(1.5); print(f"\r  processing {int(time.time() - t0)} s", end="", file=sys.stderr)
+            op = cloud_request(k(), "GET", "/assets/v1/" + op["path"].lstrip("/"))[1] or {}
+            if time.time() - t0 > 180: raise SystemExit(f"\nstill processing; check later: {op.get('path')}")
+        print(file=sys.stderr)
+        if op.get("error"): raise SystemExit("upload failed: " + json.dumps(op["error"]))
+        res = op.get("response") or {}; print(f"asset {res.get('assetId')}  rbxassetid://{res.get('assetId')}")
+    elif w == "publish":
+        data = open(a.file, "rb").read(); kind = "Published" if a.publish else "Saved"
+        if a.publish and not _yes(a, f"Publish {a.file} as the live version of place {a.place}"): return
+        _, d, _ = cloud_request(k(), "POST", f"/universes/v1/{a.universe}/places/{a.place}/versions", query={"versionType": kind}, body=data,
+                                ctype="application/xml" if a.file.lower().endswith(".rbxlx") else "application/octet-stream")
+        print(f"{kind.lower()} as version {(d or {}).get('versionNumber')}")
+    elif w == "asset":
+        _out(cloud_request(k(), "GET", f"/assets/v1/assets/{a.id}", query={"readMask": "description,displayName,icon,creationContext,moderationResult,state,revisionId,revisionCreateTime"})[1])
+        if a.versions: _out(cloud_request(k(), "GET", f"/assets/v1/assets/{a.id}/versions", query={"maxPageSize": 50})[1])
+
+
+def add_cloud_parser(sub):
+    c = sub.add_parser("cloud", help="Roblox Open Cloud: data stores, messaging, Luau, bans, uploads, any API",
+                       description="Roblox Open Cloud with your API key (--api-key or ROBLOX_API_KEY). Things that change or delete data ask first; pass --yes to skip that.")
+    cs = c.add_subparsers(dest="what", required=True)
+    def common(p): p.add_argument("--api-key", help="Open Cloud API key (or set ROBLOX_API_KEY)"); p.add_argument("--yes", "-y", action="store_true", help="don't ask before changing data"); return p
+    p = common(cs.add_parser("ops", help="list every API-key operation (searchable)")); p.add_argument("search", nargs="*"); p.add_argument("--refresh", action="store_true", help="download Roblox's reference again")
+    p = common(cs.add_parser("call", help="call any operation by its ID, e.g. Cloud_GetUniverse universeId=123"))
+    p.add_argument("operation"); p.add_argument("params", nargs="*", metavar="name=value"); p.add_argument("--body", help="JSON body, or @file.json"); p.add_argument("--file", help="send this file as the body"); p.add_argument("--save", help="write the raw reply to this file")
+    p = common(cs.add_parser("raw", help="call a path directly: raw GET /cloud/v2/universes/123"))
+    p.add_argument("method"); p.add_argument("path"); p.add_argument("--host", default="apis"); p.add_argument("--query", nargs="*", metavar="k=v"); p.add_argument("--body"); p.add_argument("--file")
+    p = common(cs.add_parser("datastore", help="standard data stores: list, keys, get, set, increment, delete, revisions, export"))
+    p.add_argument("action", choices=["list", "keys", "get", "set", "increment", "delete", "revisions", "export"]); p.add_argument("universe"); p.add_argument("store", nargs="?"); p.add_argument("key", nargs="?"); p.add_argument("value", nargs="?")
+    p.add_argument("--scope", default="global"); p.add_argument("--prefix"); p.add_argument("--users", help="comma-separated user IDs to tag the entry with"); p.add_argument("-o", "--output")
+    p = common(cs.add_parser("ordered", help="ordered data stores: list, set, increment, delete"))
+    p.add_argument("action", choices=["list", "set", "increment", "delete"]); p.add_argument("universe"); p.add_argument("store"); p.add_argument("key", nargs="?"); p.add_argument("value", nargs="?")
+    p.add_argument("--scope", default="global"); p.add_argument("--ascending", action="store_true"); p.add_argument("--limit", type=int, default=100)
+    p = common(cs.add_parser("memory", help="memory stores: map-list, map-set, map-delete, queue-add, queue-read, flush"))
+    p.add_argument("action", choices=["map-list", "map-set", "map-delete", "queue-add", "queue-read", "flush"]); p.add_argument("universe"); p.add_argument("name", nargs="?"); p.add_argument("key", nargs="?"); p.add_argument("value", nargs="?")
+    p.add_argument("--ttl", type=int, default=3600); p.add_argument("--priority", type=float, default=0); p.add_argument("--count", type=int, default=10); p.add_argument("--discard", action="store_true", help="remove the items after reading them")
+    p = common(cs.add_parser("message", help="publish a MessagingService message to live servers")); p.add_argument("universe"); p.add_argument("topic"); p.add_argument("message")
+    p = common(cs.add_parser("restart", help="restart servers")); p.add_argument("universe"); p.add_argument("--places", help="comma-separated place IDs"); p.add_argument("--all-versions", action="store_true", help="also servers on the current version"); p.add_argument("--bleed", type=int, metavar="MINUTES", help="let players leave over this many minutes")
+    p = common(cs.add_parser("luau", help="run Luau in a place and print its output")); p.add_argument("universe"); p.add_argument("place"); p.add_argument("script", help="a .luau/.lua file or the code itself"); p.add_argument("--version"); p.add_argument("--timeout", type=int, default=60)
+    p = common(cs.add_parser("ban", help="ban a player")); p.add_argument("universe"); p.add_argument("user", help="user ID"); p.add_argument("--duration", default="perm", help="3600, 30m, 12h, 7d, 2w or perm (default)"); p.add_argument("--reason", help="shown to the player"); p.add_argument("--private", help="private note"); p.add_argument("--no-alts", action="store_true", help="don't ban alt accounts"); p.add_argument("--place", help="only this place")
+    p = common(cs.add_parser("unban", help="unban a player")); p.add_argument("universe"); p.add_argument("user"); p.add_argument("--place")
+    p = common(cs.add_parser("bans", help="list banned players (or --logs)")); p.add_argument("universe"); p.add_argument("--logs", action="store_true")
+    p = common(cs.add_parser("upload", help="upload an asset (Model, Decal, Image, Audio, Animation, Video)")); p.add_argument("file"); p.add_argument("--type", default="Model"); p.add_argument("--name"); p.add_argument("--description"); p.add_argument("--user", help="owner user ID"); p.add_argument("--group", help="owner group ID")
+    p = common(cs.add_parser("publish", help="upload a place file (saved, or --publish to make it live)")); p.add_argument("universe"); p.add_argument("place"); p.add_argument("file"); p.add_argument("--publish", action="store_true")
+    p = common(cs.add_parser("asset", help="show an asset's details")); p.add_argument("id"); p.add_argument("--versions", action="store_true")
+
+
 def add_style_args(p):
     g = p.add_argument_group("union properties")
     g.add_argument("--name", help="name for every union (default: each asset's own)")
@@ -559,7 +881,7 @@ def main():
         try: stream.reconfigure(errors="replace")
         except Exception: pass
     if len(sys.argv) == 1: return interactive()
-    p = argparse.ArgumentParser(description="PartOperationAsset → UnionOperation converter with bulk download.")
+    p = argparse.ArgumentParser(description="Studlab command line: union converter, bulk download and Roblox Open Cloud.")
     sub = p.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("convert", help="convert PartOperationAsset files"); c.add_argument("files", nargs="+"); add_style_args(c)
     f = sub.add_parser("fetch", help="download SolidModel assets by ID (and convert with --convert)")
@@ -568,8 +890,12 @@ def main():
     f.add_argument("--convert", action="store_true", help="convert everything that downloads")
     f.add_argument("--delay", type=float, default=0.25, help="seconds between requests (default 0.25)")
     add_style_args(f)
+    add_cloud_parser(sub)
     a = p.parse_args()
-    cmd_convert(a) if a.cmd == "convert" else cmd_fetch(a)
+    try:
+        {"convert": cmd_convert, "fetch": cmd_fetch, "cloud": cmd_cloud}[a.cmd](a)
+    except CloudError as e:
+        raise SystemExit(f"Open Cloud: {e}")
 
 
 if __name__ == "__main__":
