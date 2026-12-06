@@ -3142,6 +3142,12 @@ const CLOUD = (() => {
     if (status >= 500) return `Roblox had a server error (${status})${msg ? ': ' + msg : ''}. Try again shortly.`;
     return msg || `Request failed (HTTP ${status}).`;
   }
+  // Why did a request to the relay fail? A no-cors probe tells "not reachable" apart from "reachable but no CORS".
+  async function diagnose(base) {
+    try { await fetch(base + '/health', { mode: 'no-cors', cache: 'no-store' }); }
+    catch (e) { return `Couldn't connect to ${base}. Check the address is right. If it is, a blocker such as Brave Shields, an ad blocker or a work or school network may be blocking workers.dev; allow it for this site and try again.`; }
+    return `${base} answered, but didn't allow this site to read the reply. Usually the worker is still running Cloudflare's starter code: open it in Cloudflare, check the relay code is pasted in, and press Deploy. If it is, add ${location.origin} to the worker's ALLOWED_ORIGINS variable.`;
+  }
   async function call({ m = 'GET', host, path, query, headers = {}, body, ct, scopes, allowError = false, binary = false }) {
     const c = cfg();
     if (!c.relay) throw new CloudError('Set up your relay first (Open Cloud → Connect).', 0);
@@ -3152,7 +3158,7 @@ const CLOUD = (() => {
     else if (ct) h['content-type'] = ct;
     const t0 = performance.now(); let r;
     try { r = await fetch(urlFor(host, path, query), { method: m, headers: h, body: payload }); }
-    catch (e) { throw new CloudError(`Couldn't reach your relay at ${relayBase()}. Check the address, and that the relay's ALLOWED_ORIGINS includes ${location.origin}.`, 0); }
+    catch (e) { throw new CloudError(await diagnose(relayBase()), 0); }
     const ms = Math.round(performance.now() - t0);
     const type = r.headers.get('content-type') || '';
     let data = null, text = '', bytes = null;
@@ -3292,11 +3298,11 @@ const CLOUD = (() => {
     $('copyrelay').addEventListener('click', () => UI.copy(window.RELAY_SRC || '', 'Relay code copied'));
     $('saverelay').addEventListener('click', async () => { try { await UI.save('worker.js', new Blob([window.RELAY_SRC || ''], { type: 'text/plain' })); toast('Saved worker.js', 'ok'); } catch (e) { toast(e.message, 'bad'); } });
     $('relayf').addEventListener('submit', async e => {
-      e.preventDefault(); const v = $('relayq').value.trim().replace(/\/+$/, '');
+      e.preventDefault(); let v = $('relayq').value.trim(); if (/^[\w-]+(\.[\w-]+)+(\/|$)/.test(v)) v = 'https://' + v; try { v = new URL(v).origin; } catch (x) { } $('relayq').value = v;
       if (!/^https:\/\/[^\s/]+/.test(v)) { $('relayout').innerHTML = errBox('The relay address must start with https://'); return; }
       store.set('studlab-relay', v);
       await run(e.submitter, 'Testing…', async () => {
-        let r; try { r = await fetch(v + '/health'); } catch (x) { throw new Error(`Couldn't reach ${v}. Check the address. If it's right, the relay may not allow this site: add ${location.origin} to its ALLOWED_ORIGINS.`); }
+        let r; try { r = await fetch(v + '/health', { cache: 'no-store' }); } catch (x) { throw new Error(await diagnose(v)); }
         const d = await r.json().catch(() => ({}));
         if (!r.ok || !d.relay) throw new Error(d.message || `That address answered, but it isn't the Studlab relay (HTTP ${r.status}).`);
         $('relayout').innerHTML = `<p class="okmsg">✓ ${esc(d.message)}</p>`;
