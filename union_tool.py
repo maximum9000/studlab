@@ -19,6 +19,7 @@ Usage
   python union_tool.py cloud --help            Roblox Open Cloud: data stores, messaging, Luau, bans,
                                                uploads, place publishing, and any API by its ID
   python union_tool.py cloud ops datastore     search every Open Cloud operation
+  python union_tool.py cloud place 1818 --versions 1-20   download place versions as .rbxl
   python union_tool.py --help                  every option
 """
 import argparse, gzip, io, json, os, re, struct, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
@@ -805,6 +806,50 @@ def cmd_cloud(a):
         _, d, _ = cloud_request(k(), "POST", f"/universes/v1/{a.universe}/places/{a.place}/versions", query={"versionType": kind}, body=data,
                                 ctype="application/xml" if a.file.lower().endswith(".rbxlx") else "application/octet-stream")
         print(f"{kind.lower()} as version {(d or {}).get('versionNumber')}")
+    elif w == "place":
+        key = k()
+        def has(v):
+            try:
+                _, d, _ = cloud_request(key, "GET", f"/asset-delivery-api/v1/assetId/{a.place}/version/{v}")
+                return bool((d or {}).get("location") or (d or {}).get("locations"))
+            except CloudError as e:
+                if str(e).startswith(("401", "403")): raise
+                return False
+        try:
+            info = json.loads(_get(f"https://economy.roblox.com/v2/assets/{a.place}/details"))
+            name = info.get("Name") or f"Place {a.place}"
+        except Exception:
+            name = f"Place {a.place}"
+        if a.count or a.versions == "all":
+            if not has(1): raise SystemExit("Roblox won't give any version of this place to your key (copylocked, or the key lacks legacy-asset:manage).")
+            lo, hi = 1, 2
+            while has(hi): lo, hi = hi, hi * 2
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                lo, hi = (mid, hi) if has(mid) else (lo, mid)
+            print(f"{name}: {lo} version(s)")
+            if a.count: return
+            versions = list(range(1, lo + 1))
+        elif a.versions:
+            m = re.fullmatch(r"(\d+)(?:-(\d+))?", a.versions)
+            if not m: raise SystemExit("--versions looks like 5, 1-20 or all")
+            versions = list(range(int(m.group(1)), int(m.group(2) or m.group(1)) + 1))
+        else:
+            versions = [a.version] if a.version else [None]
+        out = a.output or "."; os.makedirs(out, exist_ok=True)
+        for v in versions:
+            path = f"/asset-delivery-api/v1/assetId/{a.place}" + (f"/version/{v}" if v else "")
+            try:
+                d = cloud_request(key, "GET", path)[1] or {}
+                loc = d.get("location") or ((d.get("locations") or [{}])[0].get("location"))
+                if not loc: raise CloudError("no download location")
+                data = _get(loc)
+                dest = os.path.join(out, f"{safe(name)}{f' v{v}' if v else ''}.rbxl")
+                with open(dest, "wb") as f: f.write(data)
+                print(f"  {os.path.basename(dest)}  {len(data):,} B")
+            except (CloudError, RuntimeError) as e:
+                print(f"  version {v or 'latest'}: {e}")
+            time.sleep(0.2)
     elif w == "asset":
         _out(cloud_request(k(), "GET", f"/assets/v1/assets/{a.id}", query={"readMask": "description,displayName,icon,creationContext,moderationResult,state,revisionId,revisionCreateTime"})[1])
         if a.versions: _out(cloud_request(k(), "GET", f"/assets/v1/assets/{a.id}/versions", query={"maxPageSize": 50})[1])
@@ -838,6 +883,8 @@ def add_cloud_parser(sub):
     p = common(cs.add_parser("bans", help="list banned players (or --logs)")); p.add_argument("universe"); p.add_argument("--logs", action="store_true")
     p = common(cs.add_parser("upload", help="upload an asset (Model, Decal, Image, Audio, Animation, Video)")); p.add_argument("file"); p.add_argument("--type", default="Model"); p.add_argument("--name"); p.add_argument("--description"); p.add_argument("--user", help="owner user ID"); p.add_argument("--group", help="owner group ID")
     p = common(cs.add_parser("publish", help="upload a place file (saved, or --publish to make it live)")); p.add_argument("universe"); p.add_argument("place"); p.add_argument("file"); p.add_argument("--publish", action="store_true")
+    p = common(cs.add_parser("place", help="download a place as .rbxl: latest, one version, a range, or all; --count finds how many versions"))
+    p.add_argument("place", help="place ID"); p.add_argument("--version"); p.add_argument("--versions", help="1-20 or all"); p.add_argument("--count", action="store_true"); p.add_argument("-o", "--output", help="folder (default: here)")
     p = common(cs.add_parser("asset", help="show an asset's details")); p.add_argument("id"); p.add_argument("--versions", action="store_true")
 
 
