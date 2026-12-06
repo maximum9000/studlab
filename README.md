@@ -61,7 +61,7 @@ python union_tool.py convert --help                             # every option
 | Property | Default |
 |---|---|
 | Name | The name stored in the asset |
-| Size / InitialSize | The file's own size if it has one, otherwise 1 × 2.5 × 2.5 |
+| Size / InitialSize | The real size: stored in the file, or measured from the mesh |
 | Color | 163, 162, 165 (with classic BrickColor presets) |
 | Material | SmoothPlastic |
 | Transparency | 0 |
@@ -78,7 +78,8 @@ Pick a theme from the menu in the top-right corner: **Hub Dark**, **Hub Light**,
 
 ## Notes
 
-- **Size:** a UnionOperation scales its mesh by Size ÷ InitialSize. Both get the same value, so the mesh shows at its stored scale.
+- **Size:** PartOperationAssets downloaded from Roblox don't store a size. The converter decodes the union's mesh and measures it, so each union gets its exact real size. If the mesh can't be read, it falls back to the bounding box of the source parts, then to 1 × 2.5 × 2.5. Size and InitialSize get the same value, so the mesh shows at its true scale.
+- **Names:** these assets all carry Roblox's default name "Instance", so the unions are named "Union". Files downloaded from Roblox have a random hash for a name, so results are named like `Union 05923dcd_union.rbxm`, keeping the first 8 characters of the original file name so you can tell which is which.
 - **File format:** input must be a binary model. XML models (`.rbxmx`) aren't supported.
 - **Validation:** output was checked with [rbx-dom](https://github.com/rojo-rbx/rbx-dom)'s `rbx_binary` reader.
 - **History:** this project started from a trimmed-down `converter.py`. Its unused helpers showed what the fuller original did, and those features were rebuilt here: multi-union models, CustomPhysicalProperties, PhysicalConfigData and LZ4 output.
