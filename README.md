@@ -1,6 +1,6 @@
 # Studlab
 
-A free toolbench for Roblox. Look up any profile, experience, item or community from a username, ID or link, and convert stored unions back into Studio models. It needs no sign-in, there's nothing to install, and it works in any browser.
+A free toolbench for Roblox. Look up any profile, experience, item or community from a username, ID or link; inspect, preview and export asset files; convert stored unions back into Studio models; and run your own experience through Roblox Open Cloud. It needs no sign-in, there's nothing to install, and it works in any browser.
 
 **[Open Studlab →](https://maximum9000.github.io/studlab/)**
 
@@ -25,6 +25,38 @@ Every lookup can be pinned to the home page, exported as JSON, or opened on Robl
 - **Bulk download:** paste asset IDs or an asset list and open every union's download. Then convert your Downloads folder in one go.
 - **Link toolkit:** pulls every Roblox link, `rbxassetid` and ID out of any text and sorts them by type. You can copy them as IDs, `rbxassetid://` or links, save them as CSV, or send them to Bulk download.
 
+### Inspect
+
+Drop files anywhere on these pages. Nothing is uploaded: everything is read in your browser.
+
+- **Asset inspector:** tells you what a file really is (even with no extension, straight from Roblox) and shows it: images, audio and video play, JSON and scripts are readable, and models open as an instance tree with every property. You can save a script's source, see SHA-256 hashes, and send files on to the viewers or the union converter. With Open Cloud connected, it can also fetch assets by ID.
+- **3D viewer:** Roblox `.mesh` files (versions 1 to 7, except Draco-compressed ones), union assets and unions inside models, whole `.rbxm`/`.rbxmx` models with parts, and OBJ files. Orbit, pan, zoom, fly mode, wireframe, grid and spin; hide individual parts; save a PNG; export everything to OBJ.
+- **Animation viewer:** plays KeyframeSequence animations on an R6 or R15 block character, with easing styles, looping, speed control, a scrubbable timeline and every keyframe and marker listed.
+
+### Open Cloud
+
+Use Roblox's official [Open Cloud](https://create.roblox.com/docs/cloud) APIs with your own API key:
+
+| Screen | What you can do |
+|---|---|
+| **Data stores** | List data stores and keys, open, edit, increment and delete entries, browse revisions and restore one, export a whole store to JSON. Also ordered data stores (leaderboards), memory store sorted maps and queues, and flushing the memory store |
+| **Servers & Luau** | Publish MessagingService messages to live servers, restart servers (optionally gradually), and run Luau in your place on Roblox's servers, with its output and return values |
+| **Bans** | Ban players for a set time or permanently, with alt-account detection and the reason players see; unban; list current bans and the ban log |
+| **Assets & places** | Upload models, decals, images, audio, animations and videos; see an asset's details and versions, roll back, archive or restore; download any asset your key can access into the inspector; upload place files as saved or published versions; place version history |
+| **API console** | All 492 operations that accept an API key, generated from Roblox's own API reference: search, fill in a form (your experience's IDs are filled in for you), send, and copy the request as curl or as a `union_tool.py` command |
+
+Anything that changes or deletes data asks you to confirm first.
+
+#### Setting up Open Cloud (about five minutes)
+
+Browsers block websites from calling Open Cloud directly, so Studlab talks to it through a small relay that **you** run on Cloudflare's free plan. Your key goes only to your relay and then to Roblox.
+
+1. **Deploy the relay.** At [dash.cloudflare.com](https://dash.cloudflare.com), open **Workers & Pages → Create**, start from the Hello World worker and deploy it. Click **Edit code**, replace everything with [`relay/worker.js`](relay/worker.js) (the Connect page has a copy button), and **Deploy**.
+2. **Create an API key** in the [Creator Dashboard](https://create.roblox.com/dashboard/credentials). Add the APIs you want for your experience, set **Accepted IP addresses** to `0.0.0.0/0` (the relay runs on Cloudflare's servers), and set an expiration date.
+3. In Studlab, open **Open Cloud → Connect**, paste the relay address (`https://name.you.workers.dev`) and your key, and test it with your experience.
+
+The key stays in your browser tab unless you tick "Remember on this device". If you'd rather keep it off the browser entirely, add it to the worker as the secret `ROBLOX_API_KEY` together with a password secret `RELAY_TOKEN`, and enter only the password in Studlab. The relay only answers `https://maximum9000.github.io`; to use it from another address, set the worker variable `ALLOWED_ORIGINS` (comma-separated).
+
 ### Themes
 
 **Hub Dark**, **Hub Light**, **Classic 2016**, **Blueprint** and **Null**. Pick one from the menu in the top-right corner or in Settings.
@@ -35,9 +67,9 @@ Browsers don't let websites read Roblox's APIs directly, so Studlab sends public
 
 Only public data is shown. Some things on Roblox are visible only when signed in, such as server lists, a user's badges, group funds and 3D avatar files. A website can't read those, so Studlab leaves them out.
 
-## Fully automatic bulk download: union_tool.py
+## The command-line tool: union_tool.py
 
-A web page can't download Roblox assets by itself. `union_tool.py` can, using a Roblox Open Cloud API key with the `legacy-asset:manage` scope. It needs Python 3.8+; for files with Zstandard chunks, also run `pip install zstandard`.
+`union_tool.py` converts unions, bulk-downloads assets, and does everything the Open Cloud screens do, straight from your computer with no relay needed. Downloading assets needs an Open Cloud API key with the `legacy-asset:manage` permission. It needs Python 3.8+; for files with Zstandard chunks, also run `pip install zstandard`.
 
 ```
 # set your key once (Windows: set ROBLOX_API_KEY=...)
@@ -49,17 +81,42 @@ python union_tool.py                                       # menu: drag files in
 python union_tool.py convert --help                        # every option
 ```
 
+Open Cloud commands (`python union_tool.py cloud --help` lists them all):
+
+```
+python union_tool.py cloud datastore list 123456                       # data stores of universe 123456
+python union_tool.py cloud datastore get 123456 PlayerData Player_1
+python union_tool.py cloud datastore set 123456 PlayerData Player_1 '{"coins":50}'
+python union_tool.py cloud datastore export 123456 PlayerData -o backup.json
+python union_tool.py cloud ordered list 123456 Leaderboard
+python union_tool.py cloud memory map-list 123456 Matchmaking
+python union_tool.py cloud message 123456 Announcements "Update in 5 minutes"
+python union_tool.py cloud restart 123456 --bleed 10
+python union_tool.py cloud luau 123456 7891011 script.luau
+python union_tool.py cloud ban 123456 156 --duration 7d --reason "Exploiting"
+python union_tool.py cloud unban 123456 156
+python union_tool.py cloud upload decal.png --type Decal --user 156
+python union_tool.py cloud publish 123456 7891011 game.rbxl --publish
+
+python union_tool.py cloud ops datastore entry                         # search all 492 operations
+python union_tool.py cloud call Cloud_GetUniverse universeId=123456      # call any of them by ID
+```
+
+Commands that change or delete data ask before doing it; add `--yes` to skip the question in scripts. `cloud ops` and `cloud call` download Roblox's API reference once and keep it in `~/.studlab`.
+
 The tool's output is byte-identical to the website's for the same settings.
 
 ## Running or hosting it yourself
 
-The whole site is one file, `index.html`: styles and code are bundled inside it. Put it on any static host (GitHub Pages, Cloudflare Pages, Netlify), or serve it locally with `python -m http.server`. Opening `index.html` directly works for the tools, but live lookups need it served over http(s).
+The whole site is one file, `index.html`: styles and code are bundled inside it. `relay/worker.js` is only needed on Cloudflare, for Open Cloud. Put it on any static host (GitHub Pages, Cloudflare Pages, Netlify), or serve it locally with `python -m http.server`. Opening `index.html` directly works for the tools, but live lookups need it served over http(s).
 
 ## Credits
 
 - Many lookups are inspired by features of [RoValra](https://github.com/NotValra/RoValra) by Valra, rebuilt from scratch for the open web. Studlab is not affiliated with RoValra and doesn't use its API.
 - Live data comes from Roblox's public web APIs via RoProxy and RoTunnel.
-- Union meshes are read using the format documented by [rbx_mesh](https://github.com/krakow10/rbx_mesh).
+- The asset inspector and the 3D and animation viewers are inspired by the cache viewer of [Fleasion](https://github.com/fleasion/fleasion), rebuilt for files you open yourself. Studlab doesn't intercept, modify or inject anything into the Roblox client.
+- The API console and the list of Open Cloud operations are generated from Roblox's API reference in [Roblox/creator-docs](https://github.com/Roblox/creator-docs).
+- Roblox mesh formats (versions 1 to 7) and union meshes are read using the formats documented by [rbx_mesh](https://github.com/krakow10/rbx_mesh); model files follow the format documented by [rbx-dom](https://github.com/rojo-rbx/rbx-dom).
 - Zstandard decoding uses [fzstd](https://github.com/101arrowz/fzstd) by 101arrowz (MIT).
 
 Studlab is fan-made and is not affiliated with or endorsed by Roblox Corporation. Roblox is a trademark of Roblox Corporation.
