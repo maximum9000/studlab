@@ -23,6 +23,7 @@ Every lookup can be pinned to the home page, exported as JSON, or opened on Robl
 
 - **Union converter:** turns PartOperationAsset (SolidModel) files back into UnionOperations. It reads the size exactly from the mesh, carries over collision data, can save the source parts, packs many unions into one model, and can convert a whole folder at once. Everything happens in your browser.
 - **Bulk download:** paste asset IDs or an asset list and open every union's download. Then convert your Downloads folder in one go.
+- **Place downloader:** download any version of an uncopylocked place (or one you can edit) as a `.rbxl` file, from a place ID or game link. It shows the place's creator, dates and whether it's copylocked, opens a range of versions at once, and copies download links. The downloads use Roblox's own download link and your Roblox sign-in, like [Gev's Uncopylocked Place Downloader](https://gevcreates.com/rblxplacedl/). With Open Cloud connected, Studlab can also download places itself with proper file names (`Crossroads v12.rbxl`), open them in the inspector, and count how many versions a place has.
 - **Link toolkit:** pulls every Roblox link, `rbxassetid` and ID out of any text and sorts them by type. You can copy them as IDs, `rbxassetid://` or links, save them as CSV, or send them to Bulk download.
 
 ### Inspect
@@ -99,6 +100,8 @@ python union_tool.py cloud ban 123456 156 --duration 7d --reason "Exploiting"
 python union_tool.py cloud unban 123456 156
 python union_tool.py cloud upload decal.png --type Decal --user 156
 python union_tool.py cloud publish 123456 7891011 game.rbxl --publish
+python union_tool.py cloud place 1818 --count                          # how many versions a place has
+python union_tool.py cloud place 1818 --versions 1-20 -o crossroads    # download versions as .rbxl
 
 python union_tool.py cloud ops datastore entry                         # search operations (--feature, --domain, --all)
 python union_tool.py cloud call Cloud_GetUniverse universeId=123456      # call one by ID (API-key and public ones)
@@ -117,6 +120,7 @@ The whole site is one file, `index.html`: styles and code are bundled inside it.
 - Many lookups are inspired by features of [RoValra](https://github.com/NotValra/RoValra) by Valra, rebuilt from scratch for the open web. Studlab is not affiliated with RoValra and doesn't use its API.
 - Live data comes from Roblox's public web APIs via RoProxy and RoTunnel.
 - The asset inspector and the 3D and animation viewers are inspired by the cache viewer of [Fleasion](https://github.com/fleasion/fleasion), rebuilt for files you open yourself. Studlab doesn't intercept, modify or inject anything into the Roblox client.
+- The place downloader is based on [Gev's Uncopylocked Place Downloader](https://gevcreates.com/rblxplacedl/).
 - The API console and the list of Open Cloud operations are generated from Roblox's API reference in [Roblox/creator-docs](https://github.com/Roblox/creator-docs).
 - Roblox mesh formats (versions 1 to 7) and union meshes are read using the formats documented by [rbx_mesh](https://github.com/krakow10/rbx_mesh); model files follow the format documented by [rbx-dom](https://github.com/rojo-rbx/rbx-dom).
 - Zstandard decoding uses [fzstd](https://github.com/101arrowz/fzstd) by 101arrowz (MIT).

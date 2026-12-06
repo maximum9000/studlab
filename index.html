@@ -1412,7 +1412,7 @@ const Lookups = (() => {
         <div class="pic sq">${img(d.icon, d.name)}</div>
         <div><h1>${esc(d.name)}</h1><div class="sub">by ${creator}${verified(d.creator.verified)} · Place <span class="mono">${d.placeId}</span> · Universe <span class="mono">${d.universeId}</span></div>
           <div class="chips">${d.genre ? `<span class="chip">${esc(d.genre)}</span>` : ''}${d.avatarType ? `<span class="chip">${esc(String(d.avatarType).replace('MorphTo', 'Forces '))}</span>` : ''}${d.copyingAllowed ? '<span class="chip ok">Copying allowed</span>' : ''}${d.privateServers ? '<span class="chip">Private servers</span>' : ''}${d.price ? `<span class="chip warn">Paid access ${robux(d.price)}</span>` : ''}</div></div>
-        <div class="sa"><a class="btn sm" href="https://www.roblox.com/games/start?placeId=${d.placeId}" target="_blank" rel="noopener">${I.play}Play</a>${pinBtn(entry)}${copyBtn(d.placeId, 'Place ID', 'Place ID copied')}${rbx(`games/${d.placeId}`, I.ext + 'Roblox')}<button class="btn sec sm" data-json>${I.json}JSON</button></div>
+        <div class="sa"><a class="btn sm" href="https://www.roblox.com/games/start?placeId=${d.placeId}" target="_blank" rel="noopener">${I.play}Play</a><a class="btn sec sm" href="?q=${d.placeId}#places" data-go="places" data-q="${d.placeId}">Download place</a>${pinBtn(entry)}${copyBtn(d.placeId, 'Place ID', 'Place ID copied')}${rbx(`games/${d.placeId}`, I.ext + 'Roblox')}<button class="btn sec sm" data-json>${I.json}JSON</button></div>
       </section>
       <div class="stats">
         ${stat('Playing now', compact(d.playing), '', num(d.playing))}${stat('Visits', compact(d.visits), '', num(d.visits))}${stat('Favorites', compact(d.favorites), '', num(d.favorites))}
@@ -1458,7 +1458,7 @@ const Lookups = (() => {
       return `<div class="toolbar"><p class="note">${list.length} badges${off ? ` · ${off} disabled` : ''} · ${compact(list.reduce((s, b) => s + b.awarded, 0))} awarded in total</p><select class="filter" data-sort aria-label="Sort badges"><option value="">Oldest first</option><option value="new"${sort === 'new' ? ' selected' : ''}>Newest first</option><option value="rare"${sort === 'rare' ? ' selected' : ''}>Rarest first</option><option value="common"${sort === 'common' ? ' selected' : ''}>Most common first</option><option value="awarded"${sort === 'awarded' ? ' selected' : ''}>Most awarded</option></select></div>`
         + (sorted.length ? `<ul class="rows">${sorted.map(b => `<li><div class="ic round">${img(b.icon, b.name)}</div><a class="t" href="https://www.roblox.com/badges/${b.id}" target="_blank" rel="noopener"><b>${esc(b.name)}${b.enabled ? '' : '<span class="chip bad">disabled</span>'}</b><span>${esc(b.description || 'Created ' + date(b.created))}</span></a><div class="n">${b.rarity < 0.1 && b.awarded ? '&lt;0.1' : (+b.rarity.toFixed(1))}%<small>${compact(b.awarded)} won · ${compact(b.yesterday)} yesterday</small></div></li>`).join('')}</ul>` : '<p class="empty">No badges.</p>');
     }
-    return xs.length ? `<ul class="rows">${xs.map(p => `<li><div class="t"><b>${esc(p.name)}${p.root ? '<span class="chip">start place</span>' : ''}</b><span>Place <span class="mono">${p.id}</span> · updated ${esc(ago(p.updated))}</span></div><a class="ib" href="https://www.roblox.com/games/${p.id}" target="_blank" rel="noopener" title="Open on Roblox">${I.ext}</a><button class="ib" data-copy="${p.id}" data-msg="Place ID copied" title="Copy ID">${I.copy}</button></li>`).join('')}</ul>` : '<p class="empty">No places.</p>';
+    return xs.length ? `<ul class="rows">${xs.map(p => `<li><div class="t"><b>${esc(p.name)}${p.root ? '<span class="chip">start place</span>' : ''}</b><span>Place <span class="mono">${p.id}</span> · updated ${esc(ago(p.updated))}</span></div><a class="ib" href="?q=${p.id}#places" data-go="places" data-q="${p.id}" title="Download this place" aria-label="Download place ${p.id}">⤓</a><a class="ib" href="https://www.roblox.com/games/${p.id}" target="_blank" rel="noopener" title="Open on Roblox">${I.ext}</a><button class="ib" data-copy="${p.id}" data-msg="Place ID copied" title="Copy ID">${I.copy}</button></li>`).join('')}</ul>` : '<p class="empty">No places.</p>';
   }
 
   // ---------- items ----------
@@ -2412,6 +2412,7 @@ const MESH = (() => {
     const items = [], skipped = {};
     const csgClasses = /^(UnionOperation|NegateOperation|PartOperation|PartOperationAsset|IntersectOperation)$/;
     for (const inst of dom.all) {
+      if (items.length >= 20000) { skipped['parts past the first 20,000'] = (skipped['parts past the first 20,000'] || 0) + 1; continue; }
       const P = inst.props;
       const color = Array.isArray(P.Color3uint8) ? P.Color3uint8 : Array.isArray(P.Color) ? P.Color : [0.64, 0.64, 0.64];
       const alpha = 1 - (typeof P.Transparency === 'number' ? P.Transparency : 0);
@@ -2847,6 +2848,7 @@ const Inspect = (() => {
         const m = MESH.fromModel(f.dom); f.draw = m.items; f.skipped = m.skipped;
         f.scripts = f.dom.all.filter(i => typeof i.props.Source === 'string');
         f.isUnionAsset = f.dom.all.some(i => i.cls === 'PartOperationAsset');
+        if (f.dom.roots.some(i => i.cls === 'Workspace')) { f.isPlace = true; f.label = f.label.includes('XML') ? 'Roblox XML place' : 'Roblox place'; }
       } else if (k === 'mesh') {
         try { const g = MESH.parse(f.bytes); f.geom = g; f.draw = [{ name: f.name, mesh: g, matrix: MESH.cfMat(null), color: [0.78, 0.78, 0.8], vertexColors: !!g.colors && /Union/.test(g.info.format) }]; }
         catch (e) { f.meshError = e.message; }
@@ -2874,7 +2876,7 @@ const Inspect = (() => {
   const chipFor = f => f.error ? '<span class="chip bad">unreadable</span>' : f.anims && f.anims.length ? '<span class="chip ok">animation</span>' : f.draw && f.draw.length ? '<span class="chip ok">3D</span>' : '';
   const sha = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map(x => x.toString(16).padStart(2, '0')).join('');
   const blobUrl = f => f._url || (f._url = URL.createObjectURL(new Blob([f.bytes], { type: f.mime || 'application/octet-stream' })));
-  const extFor = f => ({ image: (f.mime || '').split('/')[1] || 'png', audio: { 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/flac': 'flac' }[f.mime] || 'bin', video: f.mime === 'video/webm' ? 'webm' : 'mp4', model: f.label.includes('XML') ? 'rbxmx' : 'rbxm', mesh: 'mesh', obj: 'obj', json: 'json', text: /Lua/.test(f.label) ? 'lua' : 'txt', texture: 'ktx2' })[f.kind] || 'bin';
+  const extFor = f => ({ image: (f.mime || '').split('/')[1] || 'png', audio: { 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/flac': 'flac' }[f.mime] || 'bin', video: f.mime === 'video/webm' ? 'webm' : 'mp4', model: f.isPlace ? (f.label.includes('XML') ? 'rbxlx' : 'rbxl') : f.label.includes('XML') ? 'rbxmx' : 'rbxm', mesh: 'mesh', obj: 'obj', json: 'json', text: /Lua/.test(f.label) ? 'lua' : 'txt', texture: 'ktx2' })[f.kind] || 'bin';
   const baseName = f => f.name.replace(/\.[^.]{1,6}$/, '');
   const dropZone = (id, title, sub) => `<label class="drop" id="${id}"><input type="file" id="${id}-pick" multiple><strong>${title}</strong><span>${sub}</span></label>`;
   function wireDrop(id) {
@@ -2918,7 +2920,7 @@ const Inspect = (() => {
     if (f) wireDetail(f, root);
   }
   function detail(f) {
-    const acts = [`<button class="btn sm" data-act="save">Save file</button>`];
+    const acts = [`<button class="btn sm" data-act="save">${f.isPlace ? 'Save as .' + extFor(f) : 'Save file'}</button>`];
     if (f.draw && f.draw.length) acts.push(`<button class="btn sec sm" data-act="view3d">Open in 3D viewer</button>`);
     if (f.anims && f.anims.length) acts.push(`<button class="btn sec sm" data-act="anim">Play animation</button>`);
     if (f.isUnionAsset) acts.push(`<button class="btn sec sm" data-act="convert">Convert to union</button>`);
@@ -3183,8 +3185,19 @@ const CLOUD = (() => {
   }
 
   // ---------- asset download (asset-delivery-api, scope legacy-asset:manage) ----------
-  async function download(id) {
-    const r = await call({ path: `/asset-delivery-api/v1/assetId/${encodeURIComponent(id)}`, scopes: ['legacy-asset:manage'] });
+  const dlPath = (id, version) => `/asset-delivery-api/v1/assetId/${encodeURIComponent(id)}` + (version ? `/version/${encodeURIComponent(version)}` : '');
+  // Highest version number of an asset: double until a version is missing, then binary-search the gap.
+  async function countVersions(id, progress) {
+    let checks = 0;
+    const has = async v => { checks++; progress && progress(checks); const r = await call({ path: dlPath(id, v), scopes: ['legacy-asset:manage'], allowError: true }); if (r.status === 401 || r.status === 403) throw new CloudError(explain(r.status, r.data, ['legacy-asset:manage']), r.status); const d = r.data || {}; return r.ok && !!(d.location || (d.locations && d.locations.length)); };
+    if (!await has(1)) throw new CloudError('Roblox wouldn’t give any version of this place to your key. It’s probably copylocked, or the key lacks legacy-asset:manage.', 0);
+    let lo = 1, hi = 2;
+    while (await has(hi)) { lo = hi; hi *= 2; if (hi > 1 << 20) break; }
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (await has(mid)) lo = mid; else hi = mid; }
+    return lo;
+  }
+  async function download(id, version) {
+    const r = await call({ path: dlPath(id, version), scopes: ['legacy-asset:manage'] });
     const d = r.data || {};
     const loc = d.location || (d.locations && d.locations[0] && d.locations[0].location);
     if (!loc) throw new CloudError(d.errors ? explain(400, d) : 'Roblox gave no download location for this asset.', 0);
@@ -3820,7 +3833,114 @@ return count</textarea></div>
     });
   }
 
-  return { ready, cfg, call, v2, download, spec, exp, connectView, datastoresView, serversView, moderationView, assetsView, consoleView };
+  return { ready, cfg, call, v2, download, countVersions, spec, exp, connectView, datastoresView, serversView, moderationView, assetsView, consoleView };
+})();
+
+</script>
+<script>
+// Place downloader: download any version of an uncopylocked place (or one you can edit), like Gev's
+// Uncopylocked Place Downloader, plus place details, copylock status and, with Open Cloud, properly named
+// .rbxl files and a version count.
+const Places = (() => {
+  const { $, esc, toast, store } = UI;
+  const DL = (id, v) => `https://assetdelivery.roblox.com/v1/asset?id=${id}${v ? '&version=' + v : ''}`;
+  const safe = s => (String(s).replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').trim() || 'place');
+  let cur = null; // { placeId, name, creator, universeId, game, copying, created, updated, versions }
+
+  async function lookup(q) {
+    q = String(q || '').trim();
+    const p = API.parseLink(q);
+    const placeId = p.type === 'game' || p.type === 'number' ? p.id : null;
+    if (!placeId) throw new Error('Type a place ID or paste a game link.');
+    const [asset, universeId] = await Promise.all([
+      API.get('economy', `/v2/assets/${placeId}/details`).catch(() => null),
+      API.universeOf(placeId).catch(() => null),
+    ]);
+    if (asset && asset.AssetTypeId && asset.AssetTypeId !== 9) throw new Error(`${placeId} is an asset (${asset.Name}), not a place.`);
+    let game = null;
+    if (universeId) { try { const g = await API.get('games', `/v1/games?universeIds=${universeId}`); game = g.data && g.data[0]; } catch (e) { } }
+    if (!asset && !game) throw new Error(`No place with ID ${placeId} was found.`);
+    return {
+      placeId: String(placeId), name: (asset && asset.Name) || (game && game.name) || 'Place ' + placeId,
+      creator: (asset && asset.Creator && asset.Creator.Name) || (game && game.creator && game.creator.name) || '',
+      universeId: universeId ? String(universeId) : '', game,
+      root: game ? String(game.rootPlaceId) === String(placeId) : null,
+      copying: game ? !!game.copyingAllowed : null,
+      created: (asset && asset.Created) || (game && game.created), updated: (asset && asset.Updated) || (game && game.updated),
+      versions: null,
+    };
+  }
+
+  function view(root, q) {
+    const recent = store.get('studlab-places', []);
+    root.innerHTML = `<section class="vh"><div><h1>Place downloader</h1><p>Download any version of an uncopylocked place, or of a place you can edit, as a .rbxl file. Older versions can bring back lost builds of classic games. Based on Gev's Uncopylocked Place Downloader.</p></div></section>
+    <div class="card"><div class="pad stack" style="gap:12px">
+      <form class="qform" id="plf" style="margin:0"><input id="plq" placeholder="Place ID or game link" aria-label="Place ID or game link" value="${esc(q || (cur && cur.placeId) || '')}"><button class="btn" type="submit">Look up</button></form>
+      ${recent.length ? `<div class="chips">${recent.map(r => `<button class="chip" data-pl="${esc(r.id)}">${esc(r.name)}</button>`).join('')}</div>` : ''}
+    </div></div>
+    <div id="plbody" class="stack"></div>
+    <div class="grid2"><div class="card"><div class="ch"><h3>How it works</h3></div><div class="pad stack" style="gap:8px">
+      <p class="note">The download buttons open Roblox's own download link in a new tab. Your browser downloads the place with your Roblox sign-in, so it works for uncopylocked places and for places you're allowed to edit. Copylocked places can't be downloaded.</p>
+      <p class="note">Roblox names these files with a random string and no extension. Rename the file to end in <b>.rbxl</b>, or drop it on this page: Studlab recognizes it and can save it with a proper name.</p>
+      <p class="note">Versions go back to about 2008, so places last updated in 2006 or 2007 only have their later versions. Roblox doesn't publish how many versions a place has; with Open Cloud connected, Studlab can count them for you.</p>
+    </div></div>
+    <div class="card"><div class="ch"><h3>With Open Cloud</h3>${CLOUD.ready() ? '<span class="chip ok">connected</span>' : '<span class="chip">not connected</span>'}</div><div class="pad stack" style="gap:8px">
+      <p class="note">If you've connected Open Cloud with a key that has the <span class="mono">legacy-asset:manage</span> permission, Studlab can download places itself: files come out named like <span class="mono">Crossroads v12.rbxl</span>, can open straight in the asset inspector and 3D viewer, and the number of versions can be found.</p>
+      ${CLOUD.ready() ? '' : '<div class="btns"><a class="btn sec sm" href="#cloud" data-go="cloud">Set up Open Cloud</a></div>'}
+    </div></div></div>`;
+    Lookups.bindGo(root);
+    const go = async v => {
+      const out = $('plbody'); out.innerHTML = '<div class="card"><div class="pad"><p class="hint">Looking up…</p></div></div>';
+      try {
+        cur = await lookup(v);
+        App.setQuery(cur.placeId);
+        const list = store.get('studlab-places', []).filter(r => r.id !== cur.placeId); list.unshift({ id: cur.placeId, name: cur.name }); store.set('studlab-places', list.slice(0, 10));
+        render();
+      } catch (e) { out.innerHTML = UI.errBox(e); }
+    };
+    $('plf').addEventListener('submit', e => { e.preventDefault(); go($('plq').value); });
+    root.querySelectorAll('[data-pl]').forEach(b => b.addEventListener('click', () => { $('plq').value = b.dataset.pl; go(b.dataset.pl); }));
+    if (q) go(q); else if (cur) render();
+  }
+
+  function render() {
+    const c = cur, out = $('plbody'); if (!out) return;
+    const lock = c.copying === true ? '<span class="chip ok">uncopylocked</span>' : c.copying === false ? '<span class="chip warn">copylocked</span>' : '';
+    out.innerHTML = `<div class="card"><div class="ch"><h3>${esc(c.name)}</h3><div class="chips">${lock}</div></div><div class="pad stack" style="gap:14px">
+      <dl class="kv"><dt>Place</dt><dd class="mono">${esc(c.placeId)}</dd>${c.creator ? `<dt>Creator</dt><dd>${esc(c.creator)}</dd>` : ''}${c.game ? `<dt>Experience</dt><dd><a href="?q=${esc(c.placeId)}#game" data-go="game" data-q="${esc(c.placeId)}">${esc(c.game.name)}</a>${c.root ? ' (start place)' : ' (a sub-place)'}</dd>` : ''}<dt>Created</dt><dd>${esc(UI.date(c.created))}</dd><dt>Last updated</dt><dd>${esc(UI.date(c.updated))}</dd>${c.versions ? `<dt>Versions</dt><dd>${UI.num(c.versions)}</dd>` : ''}</dl>
+      ${c.copying === false ? `<p class="note warnbox">This experience is copylocked, so Roblox only lets its owner and people with edit access download it. If that's you, the buttons below work while you're signed in.</p>` : ''}
+      <div class="two"><div class="f"><label class="xl" for="plv">Version (blank = latest)</label><input class="field" id="plv" inputmode="numeric" placeholder="${c.versions ? '1 to ' + c.versions : 'e.g. 1'}"></div>
+        <div class="f"><label class="xl">&nbsp;</label><div class="btns"><button class="btn sm" id="pldl">Download</button><button class="btn sec sm" id="plcopy">Copy link</button></div></div></div>
+      <div class="btns"><button class="btn sec sm" id="pldlatest">Download latest</button><button class="btn sec sm" id="plclatest">Copy latest link</button><a class="btn sec sm" href="https://www.roblox.com/games/${esc(c.placeId)}" target="_blank" rel="noopener">Open on Roblox</a></div>
+      <fieldset class="f"><legend>Several versions</legend><div class="row2 wrap"><input class="filter" id="plfrom" inputmode="numeric" placeholder="From" aria-label="From version"><input class="filter" id="plto" inputmode="numeric" placeholder="To" aria-label="To version"><button class="btn sec sm" id="plrange">Open downloads</button></div><p class="hint">Opens up to 25 downloads, one tab each. Allow pop-ups for this site if your browser blocks them.</p></fieldset>
+      ${CLOUD.ready() ? `<fieldset class="f"><legend>Open Cloud</legend><div class="btns"><button class="btn sm" id="ocdl">Download as .rbxl</button><button class="btn sec sm" id="ocinspect">Open in the inspector</button><button class="btn sec sm" id="occount">Count versions</button></div><div id="ocout"></div></fieldset>` : ''}
+    </div></div>`;
+    Lookups.bindGo(out);
+    const ver = () => { const v = $('plv').value.trim(); if (v && !/^\d+$/.test(v)) { toast('The version is a whole number.', 'bad'); return null; } return v; };
+    const open = url => { let w = null; try { w = window.open(url, '_blank'); if (w) w.opener = null; } catch (e) { } if (!w) toast(UI.framed() ? 'Opening tabs is blocked in this preview. Use the published site, or copy the link.' : 'Your browser blocked the pop-up. Allow pop-ups for this site, then press again.', 'bad'); return !!w; };
+    $('pldl').addEventListener('click', () => { const v = ver(); if (v === null) return; open(DL(c.placeId, v)); });
+    $('plcopy').addEventListener('click', () => { const v = ver(); if (v === null) return; UI.copy(DL(c.placeId, v), 'Download link copied'); });
+    $('pldlatest').addEventListener('click', () => open(DL(c.placeId)));
+    $('plclatest').addEventListener('click', () => UI.copy(DL(c.placeId), 'Download link copied'));
+    $('plrange').addEventListener('click', async () => {
+      const a = parseInt($('plfrom').value, 10), b = parseInt($('plto').value, 10);
+      if (!(a >= 1) || !(b >= a)) { toast('Type a version range like 1 to 10.', 'bad'); return; }
+      const top = Math.min(b, a + 24);
+      for (let v = a; v <= top; v++) { if (!open(DL(c.placeId, v))) break; await UI.sleep(900); }
+      if (b > top) toast(`Opened versions ${a} to ${top}. Run it again from ${top + 1} for the rest.`, 'ok');
+    });
+    if (!CLOUD.ready()) return;
+    const getBytes = async () => { const v = ver(); if (v === null) throw new Error('Fix the version first.'); const { bytes } = await CLOUD.download(c.placeId, v || undefined); return { bytes, v }; };
+    const fname = v => `${safe(c.name)}${v ? ' v' + v : ''}.rbxl`;
+    $('ocdl').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; try { const { bytes, v } = await getBytes(); await UI.save(fname(v), bytes); toast('Saved ' + fname(v), 'ok'); } catch (x) { $('ocout').innerHTML = UI.errBox(x); } finally { b.disabled = false; } });
+    $('ocinspect').addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; try { const { bytes, v } = await getBytes(); await Inspect.addBytes(fname(v), bytes, 'open cloud'); App.go('inspect'); } catch (x) { $('ocout').innerHTML = UI.errBox(x); } finally { b.disabled = false; } });
+    $('occount').addEventListener('click', async e => {
+      const b = e.currentTarget; b.disabled = true; $('ocout').innerHTML = '<p class="hint">Checking versions…</p>';
+      try { const n = await CLOUD.countVersions(c.placeId, k => { $('ocout').innerHTML = `<p class="hint">Checking versions… (${k} checks)</p>`; }); c.versions = n; render(); toast(`${c.name} has ${n} version${n === 1 ? '' : 's'}.`, 'ok'); }
+      catch (x) { $('ocout').innerHTML = UI.errBox(x); b.disabled = false; }
+    });
+  }
+  return { view };
 })();
 
 </script>
@@ -3836,6 +3956,7 @@ const App = (() => {
     group: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c.6-3.4 3-5 6-5s5.4 1.6 6 5M15 15.5c2.6-.4 5 1 5.8 4.5"/>',
     convert: '<path d="M12 2 21 7v10l-9 5-9-5V7Z"/><path d="M3 7l9 5 9-5M12 12v10"/>',
     bulk: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+    places: '<path d="M3 21h18M5 21V9l7-5 7 5v12"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/>',
     links: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     inspect: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M8 11h6M11 8v6"/>',
     viewer: '<path d="M12 2 21 7v10l-9 5-9-5V7Z"/><path d="m3 7 9 5 9-5M12 12v10"/><circle cx="12" cy="12" r="1.5"/>',
@@ -3852,7 +3973,7 @@ const App = (() => {
   const NAV = [
     ['', [['home', 'Home']]],
     ['Look up', [['profile', 'Profiles'], ['game', 'Experiences'], ['item', 'Items'], ['group', 'Communities']]],
-    ['Tools', [['convert', 'Union converter'], ['bulk', 'Bulk download'], ['links', 'Link toolkit']]],
+    ['Tools', [['convert', 'Union converter'], ['bulk', 'Bulk download'], ['places', 'Place downloader'], ['links', 'Link toolkit']]],
     ['Inspect', [['inspect', 'Asset inspector'], ['viewer', '3D viewer'], ['anim', 'Animation viewer']]],
     ['Open Cloud', [['cloud', 'Connect'], ['datastores', 'Data stores'], ['servers', 'Servers & Luau'], ['moderation', 'Bans'], ['assets', 'Assets & places'], ['console', 'API console']]],
     ['', [['settings', 'Settings']]],
@@ -3894,7 +4015,7 @@ const App = (() => {
     const onTab = document.querySelector('.mtabs a.on'); if (onTab) onTab.scrollIntoView({ inline: 'center', block: 'nearest' });
     document.title = (view === 'home' ? 'Studlab · Roblox toolbench' : TITLES[view] + ' · Studlab');
     const root = $('view');
-    const views = { home, settings, profile: (r, x) => Lookups.profile.render(r, x), game: (r, x) => Lookups.game.render(r, x), item: (r, x) => Lookups.item.render(r, x), group: (r, x) => Lookups.group.render(r, x), convert: r => Tools.convertView(r), bulk: r => Tools.bulkView(r), links: r => Tools.linksView(r),
+    const views = { home, settings, profile: (r, x) => Lookups.profile.render(r, x), game: (r, x) => Lookups.game.render(r, x), item: (r, x) => Lookups.item.render(r, x), group: (r, x) => Lookups.group.render(r, x), convert: r => Tools.convertView(r), bulk: r => Tools.bulkView(r), links: r => Tools.linksView(r), places: (r, x) => Places.view(r, x),
       inspect: r => Inspect.inspectView(r), viewer: r => Inspect.viewerView(r), anim: r => Inspect.animView(r),
       cloud: r => CLOUD.connectView(r), datastores: r => CLOUD.datastoresView(r), servers: r => CLOUD.serversView(r), moderation: r => CLOUD.moderationView(r), assets: r => CLOUD.assetsView(r), console: (r, x) => CLOUD.consoleView(r, x) };
     root.innerHTML = '';
@@ -3934,6 +4055,7 @@ const App = (() => {
     ['group', 'Communities', 'Owner, members per role, shout, and every experience with total visits.'],
     ['convert', 'Union converter', 'SolidModel files back into UnionOperations, sized exactly from the mesh.'],
     ['bulk', 'Bulk download', 'Paste an asset list, open every download, convert the whole folder.'],
+    ['places', 'Place downloader', 'Any version of an uncopylocked place as .rbxl, with copylock status and, with Open Cloud, a version count.'],
     ['links', 'Link toolkit', 'Pull every Roblox link and ID out of any text, sorted and ready to copy.'],
     ['inspect', 'Asset inspector', 'Drop any asset to see what it is, browse its instances and properties, read scripts, preview images and audio.'],
     ['viewer', '3D viewer', 'Orbit around meshes, unions and whole models. Wireframe, fly mode, PNG capture and OBJ export.'],
@@ -3997,7 +4119,7 @@ const App = (() => {
       <div class="card"><div class="ch"><h3>About & credits</h3></div><div class="pad stack" style="gap:10px">
         <p class="note">Studlab grew out of union-converter. Many lookups are inspired by features of <a href="https://github.com/NotValra/RoValra" target="_blank" rel="noopener">RoValra</a> by Valra, rebuilt from scratch for the open web; Studlab is not affiliated with RoValra and does not use its API.</p>
         <p class="note">Live data: Roblox's public web APIs via <a href="https://roproxy.com" target="_blank" rel="noopener">RoProxy</a> and RoTunnel. Union meshes are read using the format documented by <a href="https://github.com/krakow10/rbx_mesh" target="_blank" rel="noopener">rbx_mesh</a>; Zstandard decoding by <a href="https://github.com/101arrowz/fzstd" target="_blank" rel="noopener">fzstd</a>.</p>
-        <p class="note">The asset inspector, 3D viewer and animation viewer are inspired by the cache viewer of <a href="https://github.com/fleasion/fleasion" target="_blank" rel="noopener">Fleasion</a>, rebuilt for files you open yourself. Studlab doesn't intercept or modify the Roblox client. The API console is generated from Roblox's own Open Cloud reference (<a href="https://github.com/Roblox/creator-docs" target="_blank" rel="noopener">creator-docs</a>).</p>
+        <p class="note">The asset inspector, 3D viewer and animation viewer are inspired by the cache viewer of <a href="https://github.com/fleasion/fleasion" target="_blank" rel="noopener">Fleasion</a>, rebuilt for files you open yourself. Studlab doesn't intercept or modify the Roblox client. The place downloader is based on <a href="https://gevcreates.com/rblxplacedl/" target="_blank" rel="noopener">Gev's Uncopylocked Place Downloader</a>. The API console is generated from Roblox's own Open Cloud reference (<a href="https://github.com/Roblox/creator-docs" target="_blank" rel="noopener">creator-docs</a>).</p>
         <p class="note">Fan-made and not affiliated with or endorsed by Roblox Corporation. Roblox is a trademark of Roblox Corporation.</p>
       </div></div>
     </div></div>`;
@@ -4047,7 +4169,7 @@ const App = (() => {
       const allText = list.every(f => /\.(txt|csv|log|md)$/i.test(f.name));
       const isDir = items.some(en => en && en.isDirectory);
       const modelish = f => /\.(rbxm|rbxmx)$/i.test(f.name) || !/\.[a-z0-9]{1,5}$/i.test(f.name);
-      if (!isDir && !allText && (['inspect', 'viewer', 'anim'].includes(current) || !list.every(modelish))) {
+      if (!isDir && !allText && (['inspect', 'viewer', 'anim', 'places'].includes(current) || !list.every(modelish))) {
         Inspect.add(list.filter(Inspect.isInspectable)).then(() => { if (!['inspect', 'viewer', 'anim'].includes(current)) go('inspect'); }).catch(err => toast('Could not read what was dropped: ' + (err.message || err), 'bad'));
         return;
       }
