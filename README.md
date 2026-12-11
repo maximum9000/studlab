@@ -26,6 +26,21 @@ Every lookup can be pinned to the home page, exported as JSON, or opened on Robl
 - **Place downloader:** download any version of an uncopylocked place (or one you can edit) as a `.rbxl` file, from a place ID or game link. It shows the place's creator, dates and whether it's copylocked, opens a range of versions at once, and copies download links. The downloads use Roblox's own download link and your Roblox sign-in, like [Gev's Uncopylocked Place Downloader](https://gevcreates.com/rblxplacedl/). With Open Cloud connected, Studlab can also download places itself with proper file names (`Crossroads v12.rbxl`), open them in the inspector, and count how many versions a place has.
 - **Link toolkit:** pulls every Roblox link, `rbxassetid` and ID out of any text and sorts them by type. You can copy them as IDs, `rbxassetid://` or links, save them as CSV, or send them to Bulk download.
 
+### What each lookup shows
+
+Lookups load the main page first, then fill in more sections on their own.
+
+- **Profiles:** online status (and which experience, when public), social links, verified badge, limited items with total RAP, an inventory browser by item type, and bundles owned. Usernames are matched exactly when possible.
+- **Experiences:** a live server browser (players, FPS, ping, one-click Join), archived status, paid access, private servers, copylock status with a link to the place downloader, and similar experiences.
+- **Items:** bundles the item is part of, owners of limited items when Roblox shows them (it now hides most owners from visitors who aren't signed in), and a "Download & inspect" button.
+- **Communities:** allies and enemies.
+
+With Open Cloud connected, lookups also show what your key can see:
+- **Profiles:** ID/age check status, Premium, language and badges. The ID/age check needs a key with the `user.advanced:read` permission, and Roblox may only share it for some accounts. Roblox doesn't publish whether someone completed the facial age check.
+- **Experiences you manage:** age rating, devices, voice chat, private server price, data store and ban counts, and buttons into the Open Cloud tools.
+- **Items:** downloading the file into the inspector.
+- **Communities:** the member list with roles.
+
 ### Inspect
 
 Drop files anywhere on these pages. Nothing is uploaded: everything is read in your browser.
@@ -44,18 +59,18 @@ Use Roblox's official [Open Cloud](https://create.roblox.com/docs/cloud) APIs wi
 | **Servers & Luau** | Publish MessagingService messages to live servers, restart servers (optionally gradually), and run Luau in your place on Roblox's servers, with its output and return values |
 | **Bans** | Ban players for a set time or permanently, with alt-account detection and the reason players see; unban; list current bans and the ban log |
 | **Assets & places** | Upload models, decals, images, audio, animations and videos; see an asset's details and versions, roll back, archive or restore; download any asset your key can access into the inspector; upload place files as saved or published versions; place version history |
-| **API console** | Every operation in Roblox's API reference (1,063), organized like the official docs by **feature** (all 37) and by **domain** (all 35). Search, fill in a form (your experience's IDs are filled in for you), send, and copy the request as curl or as a `union_tool.py` command. API-key operations go through your relay; public ones (no sign-in) through the public proxies |
+| **API console** | Every operation in Roblox's API reference (over 1,100), organized like the official docs by **feature** (all 37) and by **domain** (all 35). Search, fill in a form (your experience's IDs are filled in for you), send, and copy the request as curl or as a `union_tool.py` command. API-key operations go through your relay; public ones (no sign-in needed) through the public proxies |
 
 Anything that changes or deletes data asks you to confirm first.
 
-About 500 of the operations in Roblox's reference (all of Connections, Private servers, Sponsored items, Trades and User profiles, and most of the older domains such as friends, trades, presence and privatemessages) are "legacy" APIs that Roblox accepts only from a signed-in account, using its `.ROBLOSECURITY` cookie. The console lists them with their forms and docs and can copy them as curl, but Studlab never sends them: that would mean pasting your account cookie into a web page, which gives full control of your account. Sign-in endpoints on auth.roblox.com are listed for reference only.
+About 320 of the operations in Roblox's reference are "legacy" APIs that Roblox accepts only from a signed-in account, using its `.ROBLOSECURITY` cookie. They include all of Trades and Sponsored items, and domains such as privatemessages, notifications and premiumfeatures. The console lists them with their forms and docs and can copy them as curl, but Studlab never sends them: that would mean pasting your account cookie into a web page, which gives full control of your account. Sign-in endpoints on auth.roblox.com are listed for reference only.
 
 #### Setting up Open Cloud (about five minutes)
 
 Browsers block websites from calling Open Cloud directly, so Studlab talks to it through a small relay that **you** run on Cloudflare's free plan. Your key goes only to your relay and then to Roblox.
 
-1. **Deploy the relay.** At [dash.cloudflare.com](https://dash.cloudflare.com), open **Workers & Pages → Create**, start from the Hello World worker and deploy it. Click **Edit code**, replace everything with [`relay/worker.js`](relay/worker.js) (the Connect page has a copy button), and **Deploy**.
-2. **Create an API key** in the [Creator Dashboard](https://create.roblox.com/dashboard/credentials). Add the APIs you want for your experience, set **Accepted IP addresses** to `0.0.0.0/0` (the relay runs on Cloudflare's servers), and set an expiration date.
+1. **Deploy the relay.** At [dash.cloudflare.com](https://dash.cloudflare.com), open **Workers & Pages → Create**, start from the Hello World worker and deploy it. Click **Edit code**, replace everything with [`relay/worker.js`](relay/worker.js) (the Connect page has a copy button), and **Deploy**. If you set it up before December 11, 2026, paste the newest version again and deploy: it also reaches badges.roblox.com and catalog.roblox.com.
+2. **Create an API key** in the [Creator Dashboard](https://create.roblox.com/dashboard/credentials). Add the APIs you want for your experience, leave **Restrict IP addresses** off (the relay runs on Cloudflare's servers, whose addresses change), and set an expiration date.
 3. In Studlab, open **Open Cloud → Connect**, paste the relay address (`https://name.you.workers.dev`) and your key, and test it with your experience.
 
 The key stays in your browser tab unless you tick "Remember on this device". If you'd rather keep it off the browser entirely, add it to the worker as the secret `ROBLOX_API_KEY` together with a password secret `RELAY_TOKEN`, and enter only the password in Studlab. The relay only answers `https://maximum9000.github.io`; to use it from another address, set the worker variable `ALLOWED_ORIGINS` (comma-separated).
