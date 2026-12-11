@@ -631,8 +631,10 @@ def load_spec(refresh=False):
     for p, item in spec["paths"].items():
         for m, op in item.items():
             if m not in ("get", "post", "put", "patch", "delete"): continue
-            sec = {k for d in op.get("security", spec.get("security", [])) for k in d}
-            auth = "key" if "roblox-api-key" in sec else "sign-in" if "roblox-legacy-cookie" in sec else "oauth" if sec else "public"
+            alts = [set(d) for d in op.get("security", spec.get("security", []))]
+            sec = set().union(*alts) if alts else set()
+            # An empty alternative means signing in is optional, so the operation is public.
+            auth = "public" if (not alts or any(not x for x in alts)) else "key" if "roblox-api-key" in sec else "sign-in" if "roblox-legacy-cookie" in sec else "oauth"
             server = (op.get("servers") or item.get("servers") or [{"url": "https://apis.roblox.com"}])[0]["url"]
             host = re.match(r"https://([a-z0-9-]+)\.roblox\.com", server).group(1)
             params = [x for x in item.get("parameters", []) + op.get("parameters", []) if "$ref" not in x]

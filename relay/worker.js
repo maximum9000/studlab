@@ -16,8 +16,9 @@
 //   RELAY_TOKEN      (secret) required when ROBLOX_API_KEY is set: a password the website must send
 //                    (x-relay-token header) before the stored key is used.
 
-const API_HOSTS = new Set(['apis', 'itemconfiguration', 'gameinternationalization', 'inventory',
-  'localizationtables', 'locale', 'groups', 'translationroles', 'thumbnails']);
+const RELAY_VERSION = 2;
+const API_HOSTS = new Set(['apis', 'badges', 'catalog', 'gameinternationalization', 'groups', 'inventory',
+  'itemconfiguration', 'locale', 'localizationtables', 'thumbnails', 'translationroles']);
 const PASS_HEADERS = ['content-type', 'content-md5', 'accept', 'accept-encoding', 'roblox-entry-userids',
   'roblox-entry-attributes', 'roblox-place-id', 'assettype', 'assetformat', 'roblox-assetformat',
   'roblox-usage-context', 'if-match', 'idempotency-key'];
@@ -35,14 +36,14 @@ export default {
       'Access-Control-Max-Age': '86400',
       'Vary': 'Origin',
     };
-    const reply = (status, message) => new Response(JSON.stringify({ relay: true, message }), { status, headers: { ...cors, 'content-type': 'application/json' } });
+    const reply = (status, message, extra) => new Response(JSON.stringify({ relay: true, message, ...extra }), { status, headers: { ...cors, 'content-type': 'application/json' } });
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (!originOk) return reply(403, `This relay does not accept requests from ${origin || 'this page'}. Add it to ALLOWED_ORIGINS.`);
 
     const url = new URL(request.url);
     if (url.pathname === '/' || url.pathname === '/health') {
-      return reply(200, `Studlab relay is running${env.ROBLOX_API_KEY ? ' (with a stored API key)' : ''}.`);
+      return reply(200, `Studlab relay is running${env.ROBLOX_API_KEY ? ' (with a stored API key)' : ''}.`, { version: RELAY_VERSION });
     }
 
     // Downloads from Roblox's CDN (asset files). Never send the API key there.
