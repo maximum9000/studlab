@@ -31,13 +31,13 @@ Every lookup can be pinned to the home page, exported as JSON, or opened on Robl
 Lookups load the main page first, then fill in more sections on their own.
 
 - **Profiles:** online status (and which experience, when public), social links, verified badge, limited items with total RAP, an inventory browser by item type, and bundles owned. Usernames are matched exactly when possible.
-- **Experiences:** a live server browser (players, FPS, ping, one-click Join), archived status, paid access, private servers, copylock status with a link to the place downloader, and similar experiences.
+- **Experiences:** social links (Discord, YouTube, X, Twitch, TikTok, Roblox communities and more, found in the description; with Open Cloud, the official links for experiences you manage), a live server browser (players, FPS, ping, one-click Join), archived status, paid access, private servers, copylock status with a link to the place downloader, and similar experiences.
 - **Items:** bundles the item is part of, owners of limited items when Roblox shows them (it now hides most owners from visitors who aren't signed in), and a "Download & inspect" button.
 - **Communities:** allies and enemies.
 
 With Open Cloud connected, lookups also show what your key can see:
 - **Profiles:** ID/age check status, Premium, language and badges. The ID/age check needs a key with the `user.advanced:read` permission, and Roblox may only share it for some accounts. Roblox doesn't publish whether someone completed the facial age check.
-- **Experiences you manage:** age rating, devices, voice chat, private server price, data store and ban counts, and buttons into the Open Cloud tools.
+- **Experiences you manage:** the official social links, age rating, devices, voice chat, private server price, data store and ban counts, and buttons into the Open Cloud tools.
 - **Items:** downloading the file into the inspector.
 - **Communities:** the member list with roles.
 

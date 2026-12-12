@@ -348,6 +348,9 @@ b.au{flex:none;margin-left:auto;width:8px;height:8px;border-radius:50%;display:i
 .faces{display:flex;gap:3px;margin-top:5px}.faces img{width:22px;height:22px;border-radius:50%;background:var(--field)}
 h4.xh{margin:16px 0 8px;font-size:13px;color:var(--mute);font-weight:700}
 dd.chips{margin:0}
+.slinks li{gap:12px}.slinks a,.slinks .t a{color:inherit;text-decoration:none;display:flex;flex-direction:column;min-width:0}.slinks a:hover b{color:var(--acc)}.slinks span:not(.sico){color:var(--mute);font-size:13px;overflow-wrap:anywhere}
+.sico{flex:none;width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font:800 14px var(--sans,inherit);color:#fff;background:#6b7280}
+.s-discord{background:#5865f2}.s-youtube{background:#ff0033}.s-x{background:#111}.s-twitch{background:#9146ff}.s-tiktok{background:#010101}.s-instagram{background:#d62976}.s-facebook{background:#1877f2}.s-guilded{background:#f5c400;color:#111}.s-roblox{background:#335fff}
 
 </style>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 28 10v12L16 29 4 22V10Z' fill='%23335fff'/%3E%3Cpath d='M16 3 28 10 16 17 4 10Z' fill='%237b97ff'/%3E%3Cpath d='M16 17v12L4 22V10Z' fill='%231b36a8'/%3E%3Ccircle cx='22' cy='20' r='7' fill='%23ffd36b'/%3E%3C/svg%3E">
@@ -4101,10 +4104,62 @@ const Extras = (() => {
     } catch (e) { el.innerHTML = `<span class="hint">${esc(e.message)}</span>`; }
   }
 
+
+  // ---------- social links ----------
+  const SOCIAL = [
+    ['discord', 'Discord', /(^|\.)(discord\.gg|discord\.com|discordapp\.com)$/i],
+    ['youtube', 'YouTube', /(^|\.)(youtube\.com|youtu\.be)$/i],
+    ['x', 'X (Twitter)', /(^|\.)(x\.com|twitter\.com)$/i],
+    ['twitch', 'Twitch', /(^|\.)twitch\.tv$/i],
+    ['tiktok', 'TikTok', /(^|\.)tiktok\.com$/i],
+    ['instagram', 'Instagram', /(^|\.)instagram\.com$/i],
+    ['facebook', 'Facebook', /(^|\.)(facebook\.com|fb\.com)$/i],
+    ['guilded', 'Guilded', /(^|\.)guilded\.gg$/i],
+    ['roblox', 'Roblox', /(^|\.)roblox\.com$/i],
+  ];
+  function classify(url) {
+    let u; try { u = new URL(url); } catch (e) { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    const host = u.hostname.replace(/^www\./, '');
+    const hit = SOCIAL.find(([, , rx]) => rx.test(host));
+    const m = host.match(/roblox\.com$/) && u.pathname.match(/^\/(groups|communities)\/(\d+)/);
+    return { url: u.href, key: hit ? hit[0] : 'web', label: hit ? hit[1] : host, group: m ? m[2] : null, text: host + u.pathname.replace(/\/$/, '') };
+  }
+  // Links written in a description. Roblox often breaks them up ("discord. gg/x"), so tidy those first.
+  function linksIn(text) {
+    if (!text) return [];
+    const t = String(text).replace(/\b(discord|youtube|twitter|twitch|tiktok|instagram|guilded|roblox)\s*\.\s*(gg|com|tv|be)\b\s*\/\s*/gi, '$1.$2/');
+    const found = new Map();
+    const rx = /\b((?:https?:\/\/)?(?:www\.)?(?:discord\.gg|discord\.com\/invite|discordapp\.com\/invite|youtube\.com|youtu\.be|x\.com|twitter\.com|twitch\.tv|tiktok\.com|instagram\.com|facebook\.com|guilded\.gg|roblox\.com\/(?:groups|communities))\/[^\s<>"'()\[\]{}|]+|https?:\/\/[^\s<>"'()\[\]{}|]+)/gi;
+    for (const m of t.matchAll(rx)) {
+      const raw = m[1].replace(/[.,!?;:*]+$/, '');
+      const c = classify(/^https?:/i.test(raw) ? raw : 'https://' + raw);
+      if (c && c.key !== 'web' && (c.key !== 'roblox' || c.group) && !found.has(c.url.toLowerCase())) found.set(c.url.toLowerCase(), c);
+    }
+    return [...found.values()];
+  }
+  const ocUniverse = new Map();
+  const universeOC = id => { if (!ocUniverse.has(id)) { const p = CLOUD.v2(`/universes/${id}`); ocUniverse.set(id, p); p.catch(() => setTimeout(() => ocUniverse.delete(id), 30000)); } return ocUniverse.get(id); };
+  const linkRow = (c, extra) => `<li><span class="sico s-${c.key}" aria-hidden="true">${c.label[0]}</span><div class="t">${c.group ? go('group', c.group, `<b>${esc(c.label)} community</b><span>${esc(c.text)}</span>`, '') : `<a href="${esc(c.url)}" target="_blank" rel="noopener nofollow"><b>${esc(extra || c.label)}</b><span>${esc(c.text)}</span></a>`}</div></li>`;
   // =====================================================================
   // Experiences
   // =====================================================================
   function game(host, d) {
+    // Social links: official ones from Open Cloud (when your key can read the experience), then links in the description.
+    fill(slot(host, 'x-social'), async () => {
+      const official = [];
+      if (CLOUD.ready()) {
+        try {
+          const u = await universeOC(d.universeId);
+          for (const [k, v] of Object.entries(u)) if (/SocialLink$/.test(k) && v && v.uri) { const c = classify(v.uri); if (c) official.push([c, v.title]); }
+        } catch (e) { }
+      }
+      const seen = new Set(official.map(([c]) => c.url.toLowerCase()));
+      const desc = linksIn(d.description).filter(c => !seen.has(c.url.toLowerCase()));
+      if (!official.length && !desc.length) return '';
+      const n = official.length + desc.length;
+      return section('Social links', `${n}`, `${official.length ? `<ul class="rows slinks">${official.map(([c, t]) => linkRow(c, t)).join('')}</ul>` : ''}${desc.length ? `${official.length ? '<h4 class="xh">Also in the description</h4>' : ''}<ul class="rows slinks">${desc.map(c => linkRow(c)).join('')}</ul>${official.length ? '' : `<p class="hint">Found in the experience's description.${CLOUD.ready() ? '' : ' Roblox only shares the official social links with a signed-in account, or with Open Cloud for experiences you manage.'}</p>`}` : ''}`);
+    });
     // Live servers
     const srv = slot(host, 'x-servers');
     const loadServers = () => fill(srv, async () => {
@@ -4147,7 +4202,7 @@ const Extras = (() => {
     // Open Cloud owner panel
     if (CLOUD.ready()) fill(slot(host, 'x-owner'), async () => {
       let u;
-      try { u = await CLOUD.v2(`/universes/${d.universeId}`); }
+      try { u = await universeOC(d.universeId); }
       catch (e) { return section('Open Cloud', '', `<p class="note">Your key can't manage this experience${e.status === 403 || e.status === 401 ? '' : ': ' + esc(e.message)}. Owner tools appear here for experiences your key has permissions for.</p>`); }
       const [ds, bans] = await Promise.all([
         CLOUD.v2(`/universes/${d.universeId}/data-stores`, { query: { maxPageSize: 100 } }).catch(e => e),
@@ -4222,7 +4277,7 @@ const Extras = (() => {
     else host.appendChild(Object.assign(document.createElement('div'), { innerHTML: ocNote('the member list with everyone’s roles') }));
   }
 
-  return { profile, game, item, group };
+  return { profile, game, item, group, linksIn };
 })();
 
 </script>
