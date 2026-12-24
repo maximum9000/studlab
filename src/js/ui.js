@@ -108,6 +108,14 @@ const UI = (() => {
   }
 
   const errBox = e => `<div class="err" role="alert">${esc((e && e.message) || e || 'Something went wrong.')}</div>`;
+  // Plain text with working links: Roblox links open in Studlab, other web links open in a new tab.
+  const rich = t => String(t || '').split(/(https?:\/\/[^\s<>"'()\[\]{}]+|\b(?:www\.)?roblox\.com\/[^\s<>"'()\[\]{}]+)/gi).map((x, i) => {
+    if (i % 2 === 0) return esc(x);
+    const m = x.match(/^(.*?)([.,!?;:]*)$/), u = m[1], full = /^https?:/i.test(u) ? u : 'https://' + u; let host = ''; try { host = new URL(full).hostname; } catch (e) { return esc(x); }
+    const p = /(^|\.)roblox\.com$/i.test(host) ? API.parseLink(u) : {}, v = { profile: 'profile', game: 'game', item: 'item', bundle: 'item', group: 'group' }[p.type];
+    if (v) { const q = p.type === 'bundle' ? 'https://www.roblox.com/bundles/' + p.id : p.id; return `<a href="?q=${encodeURIComponent(q)}#${v}" data-go="${v}" data-q="${esc(q)}">${esc(u)}</a>${esc(m[2])}`; }
+    return `<a href="${esc(full)}" target="_blank" rel="noopener nofollow ugc">${esc(u)}</a>${esc(m[2])}`;
+  }).join('');
   const section = (title, sub, body, extra = '') => `<div class="card"><div class="ch"><h3>${esc(title)}</h3>${extra || (sub ? `<small>${esc(sub)}</small>` : '')}</div><div class="pad">${body}</div></div>`;
   const stat = (label, value, note, title) => `<div class="stat"${title ? ` title="${esc(title)}"` : ''}><span>${esc(label)}</span><b>${esc(value)}</b>${note ? `<em>${esc(note)}</em>` : ''}</div>`;
   const skeleton = () => `<div class="subject"><div class="pic sk"></div><div><div class="sk" style="height:30px;width:55%"></div><div class="sk" style="height:16px;width:35%;margin-top:10px"></div></div></div><div class="stats">${'<div class="stat"><div class="sk" style="height:46px"></div></div>'.repeat(5)}</div><div class="sk" style="height:260px"></div>`;
@@ -147,5 +155,5 @@ const UI = (() => {
     });
   }
 
-  return { confirm, fit, fitAll, $, esc, num, compact, robux, robuxC, dateS, date, ago, age, kb, store, sleep, toast, copy, img, safeUrl, verified, save, saveImage, saveJson, linkSave, getDownloads, framed: () => framed, recent, pins, remember, isPinned, togglePin, errBox, section, stat, skeleton };
+  return { confirm, fit, fitAll, $, esc, num, compact, robux, robuxC, dateS, date, ago, age, kb, store, sleep, toast, copy, img, safeUrl, verified, save, saveImage, saveJson, linkSave, getDownloads, framed: () => framed, recent, pins, remember, isPinned, togglePin, errBox, rich, section, stat, skeleton };
 })();

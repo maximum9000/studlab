@@ -2,6 +2,7 @@
 const Lookups = (() => {
   const { esc, num, compact, robux, robuxC, dateS, date, ago, age, img, verified, errBox, section, stat, skeleton } = UI;
   const isE = v => v instanceof API.ApiError || (v instanceof Error);
+  const when = t => t ? new Date(t).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'medium' }) : '';
   const link = (view, q, text, cls = '') => `<a class="${cls}" href="?q=${encodeURIComponent(q)}#${view}" data-go="${view}" data-q="${esc(q)}">${text}</a>`;
   const rbx = (path, text, cls = 'btn sec sm') => `<a class="${cls}" href="https://www.roblox.com/${path}" target="_blank" rel="noopener">${text}</a>`;
   const I = {
@@ -76,6 +77,7 @@ const Lookups = (() => {
         res.innerHTML = cfg.view(data) + '<div class="xhost" id="xhost"></div></div></div>';
         cfg.after && cfg.after(res, data);
         if (cfg.extras) { try { cfg.extras(UI.$('xhost'), data); } catch (e) { console.warn(e); } }
+        try { More.plate(cfg.entry(data).type, data); } catch (e) { console.warn(e); }
         tidy(res);
         new MutationObserver(() => jumps(res)).observe(UI.$('xhost'), { childList: true, subtree: true });
         const entry = cfg.entry(data);
@@ -106,13 +108,13 @@ const Lookups = (() => {
       const gone = d.banned; // banned accounts: skip what Roblox no longer has instead of listing errors
       const err = (t, v) => gone ? '' : section(t, '', errBox(v));
       const parts = {
-        about: section('About', '', `${d.description ? `<p class="desc">${esc(d.description)}</p>` : '<p class="empty">No description.</p>'}${isE(d.pastNames) || !d.pastNames.length ? '' : `<h4 class="xh">Past usernames</h4><div class="chips">${d.pastNames.map(x => `<button class="chip" data-copy="${esc(x)}" data-msg="Username copied">${esc(x)}</button>`).join('')}</div>`}`),
+        about: section('About', '', `${d.description ? `<p class="desc">${UI.rich(d.description)}</p>` : '<p class="empty">No description.</p>'}${isE(d.pastNames) || !d.pastNames.length ? '' : `<h4 class="xh">Past usernames</h4><div class="chips">${d.pastNames.map(x => `<button class="chip" data-copy="${esc(x)}" data-msg="Username copied">${esc(x)}</button>`).join('')}</div>`}`),
         games: isE(d.games) ? err('Experiences', d.games) : d.games.length ? section('Experiences', `${d.games.length} made by this account`, gameTiles(d.games, g => `${compact(g.visits)} visits`, g => g.playing ? `${compact(g.playing)} playing` : `Updated ${ago(g.updated)}`)) : section('Experiences', '', '<p class="empty">No public experiences.</p>'),
         favs: isE(d.favorites) ? err('Favorite experiences', d.favorites) : d.favorites.length ? section('Favorite experiences', `${d.favorites.length}`, gameTiles(d.favorites, g => g.creator ? 'by ' + g.creator : '', g => g.playing ? `${compact(g.playing)} playing` : `${compact(g.visits)} visits`)) : gone ? section('Favorite experiences', '', '<p class="empty">No favorites left on this account.</p>') : '',
         avatar: isE(d.avatar) ? err('Avatar', d.avatar) : avatarCard(d),
         wearing: isE(d.avatar) ? '' : section(gone ? 'Last worn' : 'Wearing', `${d.avatar.assets.length} items`, d.avatar.assets.length ? `<div class="tiles small">${d.avatar.assets.map(a => `<a class="tile" href="?q=${a.id}#item" data-go="item" data-q="${a.id}"><div class="th">${img(a.icon, a.name)}</div><div class="tb"><b>${esc(a.name)}</b><span>${esc(String(a.type || '').replace(/([a-z])([A-Z])/g, '$1 $2'))}</span></div></a>`).join('')}</div>` : '<p class="empty">Nothing equipped.</p>'),
-        groups: isE(d.groups) ? err('Communities', d.groups) : d.groups.length ? section('Communities', `${d.groups.length}`, `<ul class="rows cols2">${d.groups.sort((a, b) => b.rank - a.rank).map(g => `<li><div class="ic">${img(g.icon, g.name)}</div>${link('group', String(g.id), `<b>${esc(g.name)}${verified(g.verified)}</b><span>${esc(g.role)}${g.owner && !/owner/i.test(g.role) ? ', owner' : ''}${g.primary ? ', primary' : ''}</span>`, 't')}<div class="n">${compact(g.members)}<small>members</small></div></li>`).join('')}</ul>`) : gone ? '' : section('Communities', '', '<p class="empty">Not in any communities.</p>'),
-        outfits: isE(d.outfits) ? err('Outfits', d.outfits) : d.outfits.length ? section('Outfits', `${d.outfits.length}`, `<div class="tiles small">${d.outfits.map(o => `<div class="tile"><div class="th">${img(o.icon, o.name)}</div><div class="tb"><b>${esc(o.name)}</b></div></div>`).join('')}</div>`) : '',
+        groups: isE(d.groups) ? err('Communities', d.groups) : d.groups.length ? section('Communities', `${d.groups.length}`, `<ul class="rows cols2">${d.groups.sort((a, b) => b.rank - a.rank).map(g => `<li data-m="${+g.members || 0}" data-o="${+!!g.owner}"><div class="ic">${img(g.icon, g.name)}</div>${link('group', String(g.id), `<b>${esc(g.name)}${verified(g.verified)}</b><span>${esc(g.role)}${g.owner && !/owner/i.test(g.role) ? ', owner' : ''}${g.primary ? ', primary' : ''}</span>`, 't')}<div class="n">${compact(g.members)}<small>members</small></div></li>`).join('')}</ul>`) : gone ? '' : section('Communities', '', '<p class="empty">Not in any communities.</p>'),
+        outfits: isE(d.outfits) ? err('Outfits', d.outfits) : d.outfits.length ? section('Outfits', `${d.outfits.length}`, `<div class="tiles small">${d.outfits.map(o => `<button type="button" class="tile" data-outfit="${o.id}" data-name="${esc(o.name)}"><div class="th">${img(o.icon, o.name)}</div><div class="tb"><b>${esc(o.name)}</b></div></button>`).join('')}</div>`) : '',
       };
       const order = gone ? ['games', 'favs', 'wearing', 'groups', 'about', 'avatar', 'outfits'] : ['about', 'games', 'favs', 'wearing', 'avatar', 'groups', 'outfits'];
       const entry = { type: 'profile', id: d.id, name: d.displayName, sub: '@' + d.name, icon: d.headshot };
@@ -124,7 +126,7 @@ const Lookups = (() => {
       </section>
       <div class="stats">
         ${stat('Friends', n(d.friends))}${stat('Followers', n(d.followers))}${stat('Following', n(d.followings))}
-        ${stat('Joined', dateS(d.created), age(d.created), date(d.created))}
+        ${stat('Joined', dateS(d.created), age(d.created), when(d.created))}
         ${stat('Communities', Array.isArray(d.groups) ? d.groups.length : '—', owned ? `owns ${owned}` : '')}
         ${stat('Creation visits', visits == null ? '—' : compact(visits), playing ? `${compact(playing)} playing now` : 'across public games', visits == null ? '' : num(visits))}
       </div>
@@ -179,11 +181,11 @@ const Lookups = (() => {
       <div class="stats">
         ${stat('Playing now', compact(d.playing), '', num(d.playing))}${stat('Visits', compact(d.visits), '', num(d.visits))}${stat('Favorites', compact(d.favorites), '', num(d.favorites))}
         ${stat('Rating', like == null ? '—' : like + '%', total ? `${compact(d.up)} up · ${compact(d.down)} down` : '')}
-        ${stat('Server size', d.maxPlayers, 'players')}${stat('Created', dateS(d.created), ago(d.created), date(d.created))}${stat('Updated', ago(d.updated), date(d.updated))}
+        ${stat('Server size', d.maxPlayers, 'players')}${stat('Created', dateS(d.created), ago(d.created), when(d.created))}${stat('Updated', ago(d.updated), when(d.updated))}
       </div>
       ${MID}${d.screenshots.length ? `<div class="scroller" aria-label="Thumbnails">${d.screenshots.map((s, i) => `<button class="ib" style="padding:0;height:auto;border:0" data-shot="${i}" title="Save this thumbnail">${img(s, d.name + ' thumbnail ' + (i + 1))}</button>`).join('')}</div>` : ''}
       <div class="card"><div class="ch"><h3>Store and places</h3><input class="filter" id="gfilter" type="search" placeholder="Filter" aria-label="Filter the list"></div><div class="pad tabrow"><div class="seg" role="tablist">${gameTabs.map((k, i) => `<button role="tab" data-tab="${k}" aria-selected="${i === 0}">${{ passes: 'Game passes', products: 'Dev products', badges: 'Badges', places: 'Places' }[k]}<span>${count(k)}</span></button>`).join('')}</div></div><div class="pad" id="gtab"></div></div>
-      ${section('Description', '', d.description ? `<p class="desc">${esc(d.description)}</p>` : '<p class="empty">No description.</p>')}`;
+      ${section('Description', '', d.description ? `<p class="desc">${UI.rich(d.description)}</p>` : '<p class="empty">No description.</p>')}`;
     },
     extras: (h, d) => Extras.game(h, d),
     after: (root, d) => {
@@ -204,24 +206,27 @@ const Lookups = (() => {
     const match = x => !f || (x.name || '').toLowerCase().includes(f) || String(x.id).includes(f);
     let xs = list.filter(match);
     if (tab === 'passes') {
+      if (sort === 'sale') xs = xs.filter(p => p.forSale);
       const sale = list.filter(p => p.forSale && p.price);
       const sorted = sort === 'price' ? xs.sort((a, b) => (b.price || 0) - (a.price || 0)) : sort === 'new' ? xs.sort((a, b) => new Date(b.created) - new Date(a.created)) : xs;
-      return `<div class="toolbar"><p class="note">${sale.length} on sale · buying every one costs <b>${robux(sale.reduce((s, p) => s + p.price, 0))}</b></p><select class="filter" data-sort aria-label="Sort passes"><option value="">Default order</option><option value="price"${sort === 'price' ? ' selected' : ''}>Highest price</option><option value="new"${sort === 'new' ? ' selected' : ''}>Newest</option></select></div>`
+      return `<div class="toolbar"><p class="note">${sale.length} on sale · buying every one costs <b>${robux(sale.reduce((s, p) => s + p.price, 0))}</b></p><select class="filter" data-sort aria-label="Sort passes"><option value="">Default order</option><option value="price"${sort === 'price' ? ' selected' : ''}>Highest price</option><option value="new"${sort === 'new' ? ' selected' : ''}>Newest</option><option value="sale"${sort === 'sale' ? ' selected' : ''}>On sale only</option></select></div>`
         + (sorted.length ? `<ul class="rows">${sorted.map(p => `<li><div class="ic">${img(p.icon, p.name)}</div><a class="t" href="https://www.roblox.com/game-pass/${p.id}" target="_blank" rel="noopener"><b>${esc(p.name)}</b><span>${esc(p.description || 'ID ' + p.id)}</span></a><div class="n">${p.forSale ? robux(p.price) : 'Off sale'}<small>${date(p.created)}</small></div><button class="ib" data-copy="${p.id}" data-msg="Pass ID copied" title="Copy ID">${I.copy}</button></li>`).join('')}</ul>` : '<p class="empty">No game passes.</p>');
     }
     if (tab === 'products') {
+      if (sort === 'sale') xs = xs.filter(p => p.forSale);
       const sorted = sort === 'price' ? xs.sort((a, b) => (b.price || 0) - (a.price || 0)) : xs;
-      return `<div class="toolbar"><p class="note">${list.length}${list.length >= 400 ? '+' : ''} developer products${list.length >= 400 ? ' (first 400 shown)' : ''}</p><select class="filter" data-sort aria-label="Sort products"><option value="">Default order</option><option value="price"${sort === 'price' ? ' selected' : ''}>Highest price</option></select></div>`
+      return `<div class="toolbar"><p class="note">${list.length}${list.length >= 400 ? '+' : ''} developer products${list.length >= 400 ? ' (first 400 shown)' : ''}</p><select class="filter" data-sort aria-label="Sort products"><option value="">Default order</option><option value="price"${sort === 'price' ? ' selected' : ''}>Highest price</option><option value="sale"${sort === 'sale' ? ' selected' : ''}>On sale only</option></select></div>`
         + (sorted.length ? `<ul class="rows">${sorted.slice(0, 400).map(p => `<li><div class="ic">${img(p.icon, p.name)}</div><div class="t"><b>${esc(p.name)}</b><span>Product <span class="mono">${p.id}</span></span></div><div class="n">${p.price == null ? '—' : robux(p.price)}<small>${p.forSale ? 'on sale' : 'off sale'}</small></div><button class="ib" data-copy="${p.id}" data-msg="Product ID copied" title="Copy ID">${I.copy}</button></li>`).join('')}</ul>` : '<p class="empty">No developer products.</p>');
     }
     if (tab === 'badges') {
       const by = { rare: (a, b) => a.rarity - b.rarity, common: (a, b) => b.rarity - a.rarity, awarded: (a, b) => b.awarded - a.awarded, new: (a, b) => new Date(b.created) - new Date(a.created) };
-      const sorted = sort && by[sort] ? xs.sort(by[sort]) : xs;
+      const sorted = sort === 'off' ? xs.filter(b => !b.enabled) : sort && by[sort] ? xs.sort(by[sort]) : xs;
       const off = list.filter(b => !b.enabled).length;
-      return `<div class="toolbar"><p class="note">${list.length} badges${off ? ` · ${off} disabled` : ''} · ${compact(list.reduce((s, b) => s + b.awarded, 0))} awarded in total</p><select class="filter" data-sort aria-label="Sort badges"><option value="">Oldest first</option><option value="new"${sort === 'new' ? ' selected' : ''}>Newest first</option><option value="rare"${sort === 'rare' ? ' selected' : ''}>Rarest first</option><option value="common"${sort === 'common' ? ' selected' : ''}>Most common first</option><option value="awarded"${sort === 'awarded' ? ' selected' : ''}>Most awarded</option></select></div>`
+      return `<div class="toolbar"><p class="note">${list.length} badges${off ? ` · ${off} disabled` : ''} · ${compact(list.reduce((s, b) => s + b.awarded, 0))} awarded in total</p><select class="filter" data-sort aria-label="Sort badges"><option value="">Oldest first</option><option value="new"${sort === 'new' ? ' selected' : ''}>Newest first</option><option value="rare"${sort === 'rare' ? ' selected' : ''}>Rarest first</option><option value="common"${sort === 'common' ? ' selected' : ''}>Most common first</option><option value="awarded"${sort === 'awarded' ? ' selected' : ''}>Most awarded</option><option value="off"${sort === 'off' ? ' selected' : ''}>Disabled only</option></select></div>`
         + (sorted.length ? `<ul class="rows">${sorted.map(b => `<li><div class="ic round">${img(b.icon, b.name)}</div><a class="t" href="https://www.roblox.com/badges/${b.id}" target="_blank" rel="noopener"><b>${esc(b.name)}${b.enabled ? '' : '<span class="chip bad">disabled</span>'}</b><span>${esc(b.description || 'Created ' + date(b.created))}</span></a><div class="n">${b.rarity < 0.1 && b.awarded ? '&lt;0.1' : (+b.rarity.toFixed(1))}%<small>${compact(b.awarded)} won · ${compact(b.yesterday)} yesterday</small></div></li>`).join('')}</ul>` : '<p class="empty">No badges.</p>');
     }
-    return xs.length ? `<ul class="rows">${xs.map(p => `<li><div class="t"><b>${esc(p.name)}${p.root ? '<span class="chip">start place</span>' : ''}</b><span>Place <span class="mono">${p.id}</span> · updated ${esc(ago(p.updated))}</span></div><a class="ib" href="?q=${p.id}#places" data-go="places" data-q="${p.id}" title="Download this place" aria-label="Download place ${p.id}">⤓</a><a class="ib" href="https://www.roblox.com/games/${p.id}" target="_blank" rel="noopener" title="Open on Roblox">${I.ext}</a><button class="ib" data-copy="${p.id}" data-msg="Place ID copied" title="Copy ID">${I.copy}</button></li>`).join('')}</ul>` : '<p class="empty">No places.</p>';
+    xs.sort((a, b) => (b.root - a.root) || new Date(b.updated) - new Date(a.updated));
+    return xs.length ? `<ul class="rows">${xs.map(p => `<li><div class="ic">${img(p.icon, '')}</div><div class="t"><b>${esc(p.name)}${p.root ? '<span class="chip">start place</span>' : ''}</b><span>Place <span class="mono">${p.id}</span> · updated ${esc(ago(p.updated))}</span></div><a class="ib" href="?q=${p.id}#places" data-go="places" data-q="${p.id}" title="Download this place" aria-label="Download place ${p.id}">⤓</a><a class="ib" href="https://www.roblox.com/games/${p.id}" target="_blank" rel="noopener" title="Open on Roblox">${I.ext}</a><button class="ib" data-copy="${p.id}" data-msg="Place ID copied" title="Copy ID">${I.copy}</button></li>`).join('')}</ul>` : '<p class="empty">No places.</p>';
   }
 
   // ---------- items ----------
@@ -250,35 +255,39 @@ const Lookups = (() => {
         ${rs ? stat('Sales', compact(rs.sales), rs.original ? 'original ' + robux(rs.original) : '') : d.sales ? stat('Sales', compact(d.sales)) : ''}
         ${d.quantity ? stat('Copies', compact(d.quantity)) : rs && rs.stock ? stat('Copies', compact(rs.stock), rs.remaining ? `${compact(rs.remaining)} left` : '') : ''}
         ${d.favorites != null ? stat('Favorites', compact(d.favorites), '', num(d.favorites)) : ''}
-        ${d.created ? stat('Created', dateS(d.created), ago(d.created), date(d.created)) : ''}${d.updated ? stat('Updated', dateS(d.updated), ago(d.updated), date(d.updated)) : ''}
+        ${d.created ? stat('Created', dateS(d.created), ago(d.created), when(d.created)) : ''}${d.updated ? stat('Updated', dateS(d.updated), ago(d.updated), when(d.updated)) : ''}
       </div>
-      ${MID}${rs && rs.prices.length > 1 ? `<div class="card"><div class="ch"><h3>Resale price history</h3><small>${rs.prices.length} days · daily average</small></div><div class="pad"><div class="fig" id="chart"><svg role="img" aria-label="Resale price chart"></svg></div></div></div>` : ''}
+      ${MID}${rs && rs.prices.length > 1 ? `<div class="card"><div class="ch"><h3>Resale price history</h3><div class="seg" id="chartr" role="tablist">${RANGES.map(([n, t]) => `<button type="button" role="tab" data-r="${n}" aria-selected="${n === 180}">${t}</button>`).join('')}</div></div><div class="pad"><div class="fig" id="chart"><svg role="img" aria-label="Resale price chart"></svg></div></div></div>` : ''}
       ${d.resale && isE(d.resale) ? section('Resale price history', '', errBox(d.resale)) : ''}
       ${d.kind === 'bundle' ? section('In this bundle', `${d.items.length} items`, `<ul class="rows">${d.items.map(x => `<li><div class="ic">${img(x.icon, x.name)}</div>${x.isAsset ? link('item', String(x.id), `<b>${esc(x.name)}</b><span>${esc(x.type)}</span>`, 't') : `<div class="t"><b>${esc(x.name)}</b><span>${esc(x.type)}</span></div>`}<button class="ib" data-copy="${x.id}" data-msg="ID copied" title="Copy ID">${I.copy}</button></li>`).join('')}</ul>`) : ''}
-      ${section('Description', '', d.description ? `<p class="desc">${esc(d.description)}</p>` : '<p class="empty">No description.</p>')}`;
+      ${section('Description', '', d.description ? `<p class="desc">${UI.rich(d.description)}</p>` : '<p class="empty">No description.</p>')}`;
     },
     extras: (h, d) => Extras.item(h, d),
     after: (root, d) => {
       wire(root, d, `item-${d.id}`, d.image ? () => UI.saveImage(d.image, `${d.kind}-${d.id}`) : null);
       const fig = UI.$('chart');
-      if (fig) { const s = fig.querySelector('svg'); const draw = () => chart(s, d.resale.prices); new ResizeObserver(draw).observe(fig); }
+      if (fig) { const s = fig.querySelector('svg'); let days = 180; const draw = () => chart(s, d.resale.prices, d.resale.volume, days); new ResizeObserver(draw).observe(fig); root.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => { days = +b.dataset.r; root.querySelectorAll('[data-r]').forEach(x => x.setAttribute('aria-selected', String(x === b))); draw(); })); }
     },
   });
-  function chart(svg, pts) {
+  const RANGES = [[30, '30 days'], [90, '90 days'], [180, '6 months'], [0, 'All']];
+  function chart(svg, all, volume, days) {
     const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
-    const narrow = W < 520, L = narrow ? 8 : 64, R = 12, T = 12, B = 26;
-    const xs = pts.map(p => p.t), ys = pts.map(p => p.v);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs), y1 = Math.max(...ys) * 1.08, y0 = 0;
-    const X = t => L + (t - x0) / Math.max(1, x1 - x0) * (W - L - R), Y = v => T + (1 - (v - y0) / Math.max(1, y1 - y0)) * (H - T - B);
-    const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`).join('');
-    const ticks = [0, .25, .5, .75, 1].map(f => y0 + f * (y1 - y0));
-    const mx = Math.max(...ys), at = pts[ys.indexOf(mx)];
+    const last = all[all.length - 1].t, cut = days ? last - days * 864e5 : 0; let pts = all.filter(p => p.t >= cut); if (pts.length < 2) pts = all.slice(-2);
+    const x0 = pts[0].t, x1 = pts[pts.length - 1].t, vol = (volume || []).filter(p => p.t >= x0 && p.t <= x1);
+    const narrow = W < 520, L = narrow ? 8 : 64, R = 12, T = 26, B = 26, VH = vol.length ? 46 : 0, P = H - B - VH;
+    const ys = pts.map(p => p.v), y1 = Math.max(...ys) * 1.06, low = Math.min(...ys), y0 = days ? Math.max(0, low - (y1 - low) * .25) : 0, vm = Math.max(1, ...vol.map(p => p.v));
+    const X = t => L + (t - x0) / Math.max(1, x1 - x0) * (W - L - R), Y = v => T + (1 - (v - y0) / Math.max(1, y1 - y0)) * (P - T);
+    const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`).join(''), bw = Math.max(1, (W - L - R) / Math.max(1, (x1 - x0) / 864e5) - 1);
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    svg.innerHTML = `<defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--acc)" stop-opacity=".35"/><stop offset="1" stop-color="var(--acc)" stop-opacity="0"/></linearGradient></defs>
-      ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/>${narrow ? '' : `<text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${UI.compact(Math.round(v))}</text>`}`).join('')}
-      <path d="${line}L${X(x1)},${Y(0)}L${X(x0)},${Y(0)}Z" fill="url(#ga)"/><path d="${line}" fill="none" stroke="var(--acc)" stroke-width="2" stroke-linejoin="round"/>
-      <circle cx="${X(at.t)}" cy="${Y(at.v)}" r="4" fill="var(--acc)"/><text x="${Math.min(X(at.t), W - 90)}" y="${Math.max(Y(at.v) - 10, 12)}" style="fill:var(--ink);font-weight:700">peak ${UI.robux(mx)}</text>
-      <text x="${L}" y="${H - 6}">${UI.date(x0)}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${UI.date(x1)}</text>`;
+    svg.innerHTML = `${[0, .25, .5, .75, 1].map(f => y0 + f * (y1 - y0)).map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/>${narrow ? '' : `<text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${UI.compact(Math.round(v))}</text>`}`).join('')}
+      ${vol.map(p => `<rect x="${(X(p.t) - bw / 2).toFixed(1)}" y="${(H - B - p.v / vm * (VH - 8)).toFixed(1)}" width="${bw.toFixed(1)}" height="${(p.v / vm * (VH - 8)).toFixed(1)}" fill="var(--find)"/>`).join('')}
+      <path d="${line}L${X(x1)},${Y(y0)}L${X(x0)},${Y(y0)}Z" fill="var(--acc)" opacity=".16"/><path d="${line}" fill="none" stroke="var(--acc)" stroke-width="2" stroke-linejoin="round"/>
+      <g class="hoverdot" hidden><line y1="${T}" y2="${H - B}" stroke="var(--mute)" stroke-dasharray="3 3"/><circle r="5" fill="var(--acc)" stroke="var(--card)" stroke-width="2"/></g>
+      <text class="read" x="${L}" y="14" style="fill:var(--ink);font-weight:600"></text><text x="${L}" y="${H - 6}">${UI.date(x0)}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${UI.date(x1)}</text>`;
+    const g = svg.querySelector('.hoverdot'), read = svg.querySelector('.read'), mx = Math.max(...ys);
+    const base = () => { g.setAttribute('visibility', 'hidden'); read.textContent = `Highest ${UI.robux(mx)}, lowest ${UI.robux(low)}`; }; base();
+    svg.onpointermove = e => { const t = x0 + (e.clientX - svg.getBoundingClientRect().left - L) / (W - L - R) * (x1 - x0), p = pts.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a), v = vol.find(q => Math.abs(q.t - p.t) < 432e5); g.removeAttribute('hidden'); g.setAttribute('visibility', 'visible'); g.children[0].setAttribute('x1', X(p.t)); g.children[0].setAttribute('x2', X(p.t)); g.children[1].setAttribute('cx', X(p.t)); g.children[1].setAttribute('cy', Y(p.v)); read.textContent = `${UI.date(p.t)}: ${UI.robux(p.v)}${v ? `, ${UI.num(v.v)} sold` : ''}`; };
+    svg.onpointerleave = base;
   }
 
   // ---------- communities ----------
@@ -303,7 +312,7 @@ const Lookups = (() => {
       </section>
       <div class="stats">${stat('Members', compact(d.members), '', num(d.members))}${stat('Roles', Array.isArray(d.roles) ? d.roles.length : '—')}${stat('Experiences', Array.isArray(d.games) ? d.games.length : '—', 'public')}${stat('Total visits', visits == null ? '—' : compact(visits), '', visits == null ? '' : num(visits))}${top ? stat('Top experience', top.name, compact(top.visits) + ' visits') : ''}</div>
       ${MID}
-          ${section('About', '', `${d.description ? `<p class="desc">${esc(d.description)}</p>` : '<p class="empty">No description.</p>'}${d.shout && d.shout.body ? `<div class="shout"><b>Shout${d.shout.by ? ' by @' + esc(d.shout.by) : ''}</b> <span class="note">${esc(ago(d.shout.at))}</span><p class="desc">${esc(d.shout.body)}</p></div>` : ''}`)}
+          ${section('About', '', `${d.description ? `<p class="desc">${UI.rich(d.description)}</p>` : '<p class="empty">No description.</p>'}${d.shout && d.shout.body ? `<div class="shout"><b>Shout${d.shout.by ? ' by @' + esc(d.shout.by) : ''}</b> <span class="note">${esc(ago(d.shout.at))}</span><p class="desc">${esc(d.shout.body)}</p></div>` : ''}`)}
           ${isE(d.roles) ? section('Roles', '', errBox(d.roles)) : section('Roles', `${d.roles.length}`, `<div class="bars">${d.roles.map(r => `<div class="bar"><span><b>${esc(r.name)}</b> <span class="note">rank ${r.rank}</span></span><span>${num(r.members)}</span><i><b style="width:${(r.members / maxRole * 100).toFixed(2)}%"></b></i></div>`).join('')}</div>`)}
         ${isE(d.games) ? section('Experiences', '', errBox(d.games)) : section('Experiences', `${d.games.length} public`, d.games.length ? gameTiles([...d.games].sort((a, b) => b.visits - a.visits), g => `${compact(g.visits)} visits`, g => `Updated ${ago(g.updated)}`) : '<p class="empty">No public experiences.</p>')}`;
     },
