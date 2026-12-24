@@ -48,8 +48,8 @@ const More = (() => {
   }
   async function costHtml(ids) {
     const xs = await price(ids), ic = await API.thumbs('asset', ids), sum = xs.reduce((s, x) => s + (x.v || 0), 0), un = xs.filter(x => x.v == null).length;
-    const off = `${un} item${un > 1 ? 's' : ''} ${un > 1 ? 'are' : 'is'} off sale, so ${un > 1 ? 'they have' : 'it has'} no price`;
-    return `<p>${un === xs.length ? `<b>No price.</b> <span class="note">${off}.</span>` : `<b>${robux(sum)}</b>${un ? ` <span class="note">${off}</span>` : ''}`}</p><ul class="rows">${xs.sort((a, b) => (b.v || 0) - (a.v || 0)).map(x => `<li><div class="ic">${img(ic[x.id], '')}</div>${go('item', x.id, `<b>${esc(x.name)}</b>`)}<div class="n">${x.v == null ? '—' : robux(x.v)}</div></li>`).join('')}</ul>`;
+    const off = `${un} item${un > 1 ? 's have' : ' has'} no price right now`;
+    return `<p>${un === xs.length ? `<span class="note">None of these items has a price right now.</span>` : `<b>${robux(sum)}</b>${un ? ` <span class="note">(${off})</span>` : ''}`}</p><ul class="rows">${xs.sort((a, b) => (b.v || 0) - (a.v || 0)).map(x => `<li><div class="ic">${img(ic[x.id], '')}</div>${go('item', x.id, `<b>${esc(x.name)}</b>`)}<div class="n">${x.v == null ? '—' : robux(x.v)}</div></li>`).join('')}</ul>`;
   }
   async function outfit(id, name) {
     const box = document.createElement('dialog'); box.className = 'dlg wide'; box.innerHTML = `<form method="dialog"><h3>${esc(name)}</h3><div class="dlgb"><div class="sk" style="height:160px"></div></div><div class="btns" style="justify-content:flex-end"><button class="btn sec sm">Close</button></div></form>`;
@@ -95,7 +95,8 @@ const More = (() => {
   const find = (o, k, n = 0) => { if (!o || typeof o !== 'object' || n > 14) return undefined; if (k in o) return o[k]; for (const v of Object.values(o)) { const r = find(v, k, n + 1); if (r !== undefined) return r; } };
   function game(host, d, x) {
     x.fill(x.slot(host, 'm-events'), async () => {
-      const r = await API.get('apis', `/virtual-events/v1/universes/${d.universeId}/virtual-events`), now = Date.now(), T = e => [Date.parse((e.eventTime || {}).startUtc), Date.parse((e.eventTime || {}).endUtc)];
+      const base = `/virtual-events/v1/universes/${d.universeId}/virtual-events`; let r = await API.get('apis', `${base}?fromUtc=${encodeURIComponent(new Date(Math.floor(Date.now() / 864e5) * 864e5 - 45 * 864e5).toISOString())}`); if (!(r.data || []).length) r = await API.get('apis', base);
+      const now = Date.now(), T = e => [Date.parse((e.eventTime || {}).startUtc), Date.parse((e.eventTime || {}).endUtc)];
       const xs = (r.data || []).filter(e => e.eventStatus !== 'cancelled'); if (!xs.length) return '';
       const st = e => { const [a, b] = T(e); return a > now ? 'Upcoming' : b > now ? 'On now' : 'Past'; }, rank = { 'On now': 0, Upcoming: 1, Past: 2 };
       xs.sort((a, b) => rank[st(a)] - rank[st(b)] || (st(a) === 'Upcoming' ? T(a)[0] - T(b)[0] : T(b)[0] - T(a)[0]));
@@ -119,7 +120,7 @@ const More = (() => {
     const rows = [], rs = d.resale && !isE(d.resale) ? d.resale : null;
     if (d.limited || d.limitedU) rows.push(['Tradable', 'Yes, with accounts that can trade']); else if (d.collectible) rows.push(['Resellable', 'Yes, as a collectible']);
     if (d.saleWhere) rows.push(['Sold', d.saleWhere]); if (d.quantity) rows.push(['Copies made', num(d.quantity)]); if (d.typeId) rows.push(['Asset type', `${d.type} (${d.typeId})`]);
-    if (rs) { const c = Date.now() - 30 * 864e5, sold = rs.volume.filter(p => p.t >= c).reduce((s, p) => s + p.v, 0); rows.push(['Sold in 30 days', num(sold)]); if (rs.original) rows.push(['Since release', (rs.rap >= rs.original ? '+' : '−') + num(Math.abs(Math.round((rs.rap / rs.original - 1) * 100))) + '%']); if (d.lowest && rs.rap) rows.push(['Lowest seller vs. average', (d.lowest >= rs.rap ? '+' : '−') + Math.abs(Math.round((d.lowest / rs.rap - 1) * 100)) + '%']); }
+    if (rs) { const c = Date.now() - 30 * 864e5, sold = (rs.volume || []).filter(p => p.t >= c).reduce((s, p) => s + p.v, 0); rows.push(['Sold in 30 days', num(sold)]); if (rs.original) rows.push(['Since release', (rs.rap >= rs.original ? '+' : '−') + num(Math.abs(Math.round((rs.rap / rs.original - 1) * 100))) + '%']); if (d.lowest && rs.rap) rows.push(['Lowest seller vs. average', (d.lowest >= rs.rap ? '+' : '−') + Math.abs(Math.round((d.lowest / rs.rap - 1) * 100)) + '%']); }
     const pl = document.getElementById('platex');
     if (rows.length) pl.insertAdjacentHTML('afterbegin', `<div>${section('Attributes', '', `<dl class="kv">${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>${rs && Explore.inflated(rs) ? '<p class="err" style="margin-top:10px">The average price is well above this item’s usual price. Someone may have bought it high to inflate it.</p>' : ''}`)}</div>`);
     const el = x.slot(host, 'm-owner'); el.innerHTML = section('Does someone own this?', '', '<form class="addrow"><input class="field" type="search" placeholder="Username or ID" aria-label="Username or ID"><button class="btn sm" type="submit">Check</button></form><div class="found" aria-live="polite" style="margin-top:12px"></div>');

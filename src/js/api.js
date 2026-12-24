@@ -335,7 +335,8 @@ const API = (() => {
     const id = found.assetId;
     const [cat, resale, img] = await Promise.all([
       opt(get('catalog', `/v1/catalog/items/${id}/details?itemType=Asset`)),
-      e.IsLimited || e.IsLimitedUnique || e.CollectibleItemId ? opt(get('economy', `/v1/assets/${id}/resale-data`)) : Promise.resolve(null),
+      // The per-collectible endpoint is current; the old per-asset one stopped updating in January 2025, so it is only a fallback.
+      e.CollectibleItemId ? opt(get('apis', `/marketplace-sales/v1/item/${e.CollectibleItemId}/resale-data`)) : e.IsLimited || e.IsLimitedUnique ? opt(get('economy', `/v1/assets/${id}/resale-data`)) : Promise.resolve(null),
       thumbs('asset', [id], '420x420'),
     ]);
     const c = isErr(cat) ? {} : cat;
@@ -347,7 +348,7 @@ const API = (() => {
       favorites: c.favoriteCount, lowest: c.lowestResalePrice || c.lowestPrice || (e.CollectiblesItemDetails || {}).CollectibleLowestResalePrice, quantity: c.totalQuantity,
       restrictions: c.itemRestrictions || [], image: img[id], saleWhere: ({ ShopAndAllExperiences: 'In the marketplace and in experiences', ShopOnly: 'Only in the marketplace', ExperiencesDevApiOnly: 'Only inside certain experiences', MyExperiencesOnly: 'Only in the creator’s experiences' })[c.saleLocationType] || '',
     };
-    if (resale && !isErr(resale)) r.resale = { rap: resale.recentAveragePrice, original: resale.originalPrice, sales: resale.sales, stock: resale.assetStock, remaining: resale.numberRemaining, prices: (resale.priceDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse(), volume: (resale.volumeDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse() };
+    if (resale && !isErr(resale)) r.resale = { rap: resale.recentAveragePrice, original: resale.originalPrice || e.PriceInRobux || null, sales: resale.sales, stock: resale.assetStock, remaining: resale.numberRemaining, prices: (resale.priceDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse(), volume: (resale.volumeDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse() };
     else if (resale && isErr(resale) && resale.__error.kind !== 'notfound') r.resale = resale.__error;
     return r;
   }

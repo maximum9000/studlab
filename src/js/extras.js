@@ -215,7 +215,7 @@ const Extras = (() => {
       let err = null;
       try { do { const r = await API.get('games', `/v1/games/${d.placeId}/servers/0?limit=100&sortOrder=Desc&excludeFullGames=false${next ? '&cursor=' + encodeURIComponent(next) : ''}`, { fresh }); const has = new Set(servers.map(s => s.id)); servers = servers.concat((r.data || []).filter(s => !has.has(s.id))); next = r.nextPageCursor || ''; } while (--n && next && srv.isConnected); } catch (e) { err = e; }
       loading = false; if (!srv.isConnected) return;
-      if (err && !servers.length) { srv.innerHTML = section('Live servers', '', errBox(err) + '<div class="btns" style="margin-top:12px"><button class="btn sec sm" data-s-re>Try again</button></div>'); srv.querySelector('button').addEventListener('click', () => getServers(true)); return; }
+      if (err && !servers.length) { srv.innerHTML = section('Live servers', '', (/disabled|refused|not allowed/i.test(err.message) ? '<p class="note">The public proxies are blocking Roblox’s server list right now, so it can’t be shown here. A proxy of your own (Settings) can still load it.</p>' : errBox(err)) + `<div class="btns" style="margin-top:12px"><button class="btn sec sm" data-s-re>Try again</button><a class="btn sec sm" href="https://www.roblox.com/games/${d.placeId}#!/game-instances" target="_blank" rel="noopener">See servers on Roblox</a></div>`); srv.querySelector('button').addEventListener('click', () => getServers(true)); return; }
       if (err) UI.toast(err.message, 'bad'); drawServers(); try { await loadFaces(pickS().slice(0, 40)); if (srv.isConnected) drawServers(); } catch (e) { }
     }
     getServers(true);

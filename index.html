@@ -1286,7 +1286,8 @@ const API = (() => {
     const id = found.assetId;
     const [cat, resale, img] = await Promise.all([
       opt(get('catalog', `/v1/catalog/items/${id}/details?itemType=Asset`)),
-      e.IsLimited || e.IsLimitedUnique || e.CollectibleItemId ? opt(get('economy', `/v1/assets/${id}/resale-data`)) : Promise.resolve(null),
+      // The per-collectible endpoint is current; the old per-asset one stopped updating in January 2025, so it is only a fallback.
+      e.CollectibleItemId ? opt(get('apis', `/marketplace-sales/v1/item/${e.CollectibleItemId}/resale-data`)) : e.IsLimited || e.IsLimitedUnique ? opt(get('economy', `/v1/assets/${id}/resale-data`)) : Promise.resolve(null),
       thumbs('asset', [id], '420x420'),
     ]);
     const c = isErr(cat) ? {} : cat;
@@ -1298,7 +1299,7 @@ const API = (() => {
       favorites: c.favoriteCount, lowest: c.lowestResalePrice || c.lowestPrice || (e.CollectiblesItemDetails || {}).CollectibleLowestResalePrice, quantity: c.totalQuantity,
       restrictions: c.itemRestrictions || [], image: img[id], saleWhere: ({ ShopAndAllExperiences: 'In the marketplace and in experiences', ShopOnly: 'Only in the marketplace', ExperiencesDevApiOnly: 'Only inside certain experiences', MyExperiencesOnly: 'Only in the creator’s experiences' })[c.saleLocationType] || '',
     };
-    if (resale && !isErr(resale)) r.resale = { rap: resale.recentAveragePrice, original: resale.originalPrice, sales: resale.sales, stock: resale.assetStock, remaining: resale.numberRemaining, prices: (resale.priceDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse(), volume: (resale.volumeDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse() };
+    if (resale && !isErr(resale)) r.resale = { rap: resale.recentAveragePrice, original: resale.originalPrice || e.PriceInRobux || null, sales: resale.sales, stock: resale.assetStock, remaining: resale.numberRemaining, prices: (resale.priceDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse(), volume: (resale.volumeDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse() };
     else if (resale && isErr(resale) && resale.__error.kind !== 'notfound') r.resale = resale.__error;
     return r;
   }
@@ -4562,8 +4563,8 @@ const More = (() => {
   }
   async function costHtml(ids) {
     const xs = await price(ids), ic = await API.thumbs('asset', ids), sum = xs.reduce((s, x) => s + (x.v || 0), 0), un = xs.filter(x => x.v == null).length;
-    const off = `${un} item${un > 1 ? 's' : ''} ${un > 1 ? 'are' : 'is'} off sale, so ${un > 1 ? 'they have' : 'it has'} no price`;
-    return `<p>${un === xs.length ? `<b>No price.</b> <span class="note">${off}.</span>` : `<b>${robux(sum)}</b>${un ? ` <span class="note">${off}</span>` : ''}`}</p><ul class="rows">${xs.sort((a, b) => (b.v || 0) - (a.v || 0)).map(x => `<li><div class="ic">${img(ic[x.id], '')}</div>${go('item', x.id, `<b>${esc(x.name)}</b>`)}<div class="n">${x.v == null ? '—' : robux(x.v)}</div></li>`).join('')}</ul>`;
+    const off = `${un} item${un > 1 ? 's have' : ' has'} no price right now`;
+    return `<p>${un === xs.length ? `<span class="note">None of these items has a price right now.</span>` : `<b>${robux(sum)}</b>${un ? ` <span class="note">(${off})</span>` : ''}`}</p><ul class="rows">${xs.sort((a, b) => (b.v || 0) - (a.v || 0)).map(x => `<li><div class="ic">${img(ic[x.id], '')}</div>${go('item', x.id, `<b>${esc(x.name)}</b>`)}<div class="n">${x.v == null ? '—' : robux(x.v)}</div></li>`).join('')}</ul>`;
   }
   async function outfit(id, name) {
     const box = document.createElement('dialog'); box.className = 'dlg wide'; box.innerHTML = `<form method="dialog"><h3>${esc(name)}</h3><div class="dlgb"><div class="sk" style="height:160px"></div></div><div class="btns" style="justify-content:flex-end"><button class="btn sec sm">Close</button></div></form>`;
@@ -4609,7 +4610,8 @@ const More = (() => {
   const find = (o, k, n = 0) => { if (!o || typeof o !== 'object' || n > 14) return undefined; if (k in o) return o[k]; for (const v of Object.values(o)) { const r = find(v, k, n + 1); if (r !== undefined) return r; } };
   function game(host, d, x) {
     x.fill(x.slot(host, 'm-events'), async () => {
-      const r = await API.get('apis', `/virtual-events/v1/universes/${d.universeId}/virtual-events`), now = Date.now(), T = e => [Date.parse((e.eventTime || {}).startUtc), Date.parse((e.eventTime || {}).endUtc)];
+      const base = `/virtual-events/v1/universes/${d.universeId}/virtual-events`; let r = await API.get('apis', `${base}?fromUtc=${encodeURIComponent(new Date(Math.floor(Date.now() / 864e5) * 864e5 - 45 * 864e5).toISOString())}`); if (!(r.data || []).length) r = await API.get('apis', base);
+      const now = Date.now(), T = e => [Date.parse((e.eventTime || {}).startUtc), Date.parse((e.eventTime || {}).endUtc)];
       const xs = (r.data || []).filter(e => e.eventStatus !== 'cancelled'); if (!xs.length) return '';
       const st = e => { const [a, b] = T(e); return a > now ? 'Upcoming' : b > now ? 'On now' : 'Past'; }, rank = { 'On now': 0, Upcoming: 1, Past: 2 };
       xs.sort((a, b) => rank[st(a)] - rank[st(b)] || (st(a) === 'Upcoming' ? T(a)[0] - T(b)[0] : T(b)[0] - T(a)[0]));
@@ -4633,7 +4635,7 @@ const More = (() => {
     const rows = [], rs = d.resale && !isE(d.resale) ? d.resale : null;
     if (d.limited || d.limitedU) rows.push(['Tradable', 'Yes, with accounts that can trade']); else if (d.collectible) rows.push(['Resellable', 'Yes, as a collectible']);
     if (d.saleWhere) rows.push(['Sold', d.saleWhere]); if (d.quantity) rows.push(['Copies made', num(d.quantity)]); if (d.typeId) rows.push(['Asset type', `${d.type} (${d.typeId})`]);
-    if (rs) { const c = Date.now() - 30 * 864e5, sold = rs.volume.filter(p => p.t >= c).reduce((s, p) => s + p.v, 0); rows.push(['Sold in 30 days', num(sold)]); if (rs.original) rows.push(['Since release', (rs.rap >= rs.original ? '+' : '−') + num(Math.abs(Math.round((rs.rap / rs.original - 1) * 100))) + '%']); if (d.lowest && rs.rap) rows.push(['Lowest seller vs. average', (d.lowest >= rs.rap ? '+' : '−') + Math.abs(Math.round((d.lowest / rs.rap - 1) * 100)) + '%']); }
+    if (rs) { const c = Date.now() - 30 * 864e5, sold = (rs.volume || []).filter(p => p.t >= c).reduce((s, p) => s + p.v, 0); rows.push(['Sold in 30 days', num(sold)]); if (rs.original) rows.push(['Since release', (rs.rap >= rs.original ? '+' : '−') + num(Math.abs(Math.round((rs.rap / rs.original - 1) * 100))) + '%']); if (d.lowest && rs.rap) rows.push(['Lowest seller vs. average', (d.lowest >= rs.rap ? '+' : '−') + Math.abs(Math.round((d.lowest / rs.rap - 1) * 100)) + '%']); }
     const pl = document.getElementById('platex');
     if (rows.length) pl.insertAdjacentHTML('afterbegin', `<div>${section('Attributes', '', `<dl class="kv">${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>${rs && Explore.inflated(rs) ? '<p class="err" style="margin-top:10px">The average price is well above this item’s usual price. Someone may have bought it high to inflate it.</p>' : ''}`)}</div>`);
     const el = x.slot(host, 'm-owner'); el.innerHTML = section('Does someone own this?', '', '<form class="addrow"><input class="field" type="search" placeholder="Username or ID" aria-label="Username or ID"><button class="btn sm" type="submit">Check</button></form><div class="found" aria-live="polite" style="margin-top:12px"></div>');
@@ -4883,7 +4885,7 @@ const Extras = (() => {
       let err = null;
       try { do { const r = await API.get('games', `/v1/games/${d.placeId}/servers/0?limit=100&sortOrder=Desc&excludeFullGames=false${next ? '&cursor=' + encodeURIComponent(next) : ''}`, { fresh }); const has = new Set(servers.map(s => s.id)); servers = servers.concat((r.data || []).filter(s => !has.has(s.id))); next = r.nextPageCursor || ''; } while (--n && next && srv.isConnected); } catch (e) { err = e; }
       loading = false; if (!srv.isConnected) return;
-      if (err && !servers.length) { srv.innerHTML = section('Live servers', '', errBox(err) + '<div class="btns" style="margin-top:12px"><button class="btn sec sm" data-s-re>Try again</button></div>'); srv.querySelector('button').addEventListener('click', () => getServers(true)); return; }
+      if (err && !servers.length) { srv.innerHTML = section('Live servers', '', (/disabled|refused|not allowed/i.test(err.message) ? '<p class="note">The public proxies are blocking Roblox’s server list right now, so it can’t be shown here. A proxy of your own (Settings) can still load it.</p>' : errBox(err)) + `<div class="btns" style="margin-top:12px"><button class="btn sec sm" data-s-re>Try again</button><a class="btn sec sm" href="https://www.roblox.com/games/${d.placeId}#!/game-instances" target="_blank" rel="noopener">See servers on Roblox</a></div>`); srv.querySelector('button').addEventListener('click', () => getServers(true)); return; }
       if (err) UI.toast(err.message, 'bad'); drawServers(); try { await loadFaces(pickS().slice(0, 40)); if (srv.isConnected) drawServers(); } catch (e) { }
     }
     getServers(true);
@@ -5145,7 +5147,7 @@ const Explore = (() => {
       el.querySelector('.rbx input').addEventListener('input', e => { sides[i].robux = Math.max(0, Math.floor(+e.target.value || 0)); draw(); });
       el.querySelector('[data-load]').addEventListener('click', () => { box.innerHTML = '<form class="addrow"><input class="field" type="search" placeholder="Username or ID" aria-label="Username or ID"><button class="btn sm" type="submit">Load</button></form><div></div>'; const f = box.querySelector('form'), o = f.nextElementSibling; f.querySelector('input').focus();
         f.addEventListener('submit', async e => { e.preventDefault(); o.innerHTML = wait(80); try { const u = await API.findUser(f.querySelector('input').value.trim()); if (!u.id) throw new Error('No account has that name.'); const xs = (await API.pages('inventory', `/v1/users/${u.id}/assets/collectibles?limit=100&sortOrder=Desc`, 'data', 500)).sort((a, b) => (b.recentAveragePrice || 0) - (a.recentAveragePrice || 0)).slice(0, 40); if (!xs.length) throw new Error('This account has no limited items, or its inventory is private.'); const ic = await API.thumbs('asset', xs.map(x => x.assetId));
-          o.innerHTML = `<ul class="rows pickl">${xs.map((x, k) => `<li><div class="ic">${img(ic[x.assetId], '')}</div><div class="t"><b>${esc(x.name)}</b><span>${robux(x.recentAveragePrice || 0)}</span></div><button type="button" class="btn sec sm" data-k="${k}">Add</button></li>`).join('')}</ul>`; o.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { const x = xs[+b.dataset.k]; add(i, { id: x.assetId, name: x.name, icon: ic[x.assetId], rap: x.recentAveragePrice || 0 }); })); } catch (x) { o.innerHTML = errBox(x); } }); });
+          o.innerHTML = `<ul class="rows pickl">${xs.map((x, k) => `<li><div class="ic">${img(ic[x.assetId], '')}</div><div class="t"><b>${esc(x.name)}</b><span>${robux(x.recentAveragePrice || 0)}</span></div><button type="button" class="btn sec sm" data-k="${k}">Add</button></li>`).join('')}</ul>`; o.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', async () => { const x = xs[+b.dataset.k]; b.disabled = true; let z = { id: x.assetId, name: x.name, icon: ic[x.assetId], rap: x.recentAveragePrice || 0 }; try { const d = await API.item({ assetId: x.assetId }); if (d.resale && !isE(d.resale) && d.resale.rap) z = { ...z, rap: d.resale.rap, lowest: d.lowest || 0, hot: inflated(d.resale) }; } catch (e) { } b.disabled = false; add(i, z); })); } catch (x) { o.innerHTML = errBox(x); } }); });
     });
     draw();
   }
