@@ -36,6 +36,7 @@ const Extras = (() => {
   // =====================================================================
   const PRESENCE = ['Offline', 'Online on the website', 'In an experience', 'In Studio', 'Invisible'];
   function profile(host, d) {
+    const hook = document.createElement('div'); hook.className = 'morehost'; queueMicrotask(() => { host.append(hook); try { More.profile(hook, d, { slot, fill }); } catch (e) { console.warn(e); } });
     const id = d.id;
     // Right now + links
     const plate = document.getElementById('platex') || host;
@@ -169,6 +170,7 @@ const Extras = (() => {
   // Experiences
   // =====================================================================
   function game(host, d) {
+    const hook = document.createElement('div'); hook.className = 'morehost'; queueMicrotask(() => { host.append(hook); try { More.game(hook, d, { slot, fill }); } catch (e) { console.warn(e); } });
     // Social links: official ones from Open Cloud (when your key can read the experience), then links in the description.
     fill(slot(host, 'x-social'), async () => {
       const official = [];
@@ -184,24 +186,39 @@ const Extras = (() => {
       const n = official.length + desc.length;
       return section('Social links', `${n}`, `${official.length ? `<ul class="rows slinks">${official.map(([c, t]) => linkRow(c, t)).join('')}</ul>` : ''}${desc.length ? `${official.length ? '<h4 class="xh">Also in the description</h4>' : ''}<ul class="rows slinks">${desc.map(c => linkRow(c)).join('')}</ul>${official.length ? '' : `<p class="hint">Found in the experience's description.${CLOUD.ready() ? '' : ' Roblox only shares the official social links with a signed-in account, or with Open Cloud for experiences you manage.'}</p>`}` : ''}`);
     });
-    // Live servers
-    const srv = slot(host, 'x-servers');
-    const loadServers = () => fill(srv, async () => {
-      const r = await API.get('games', `/v1/games/${d.placeId}/servers/0?limit=100&sortOrder=Desc&excludeFullGames=false`);
-      const list = r.data || [];
-      if (!list.length) return section('Live servers', '0', '<p class="empty">No public servers running right now.</p><div class="btns"><button class="btn sec sm" id="x-srvre">Refresh</button></div>');
-      const players = list.reduce((s, x) => s + (x.playing || 0), 0);
-      const faces = {};
-      try {
-        const reqs = list.slice(0, 20).flatMap(s => (s.playerTokens || []).slice(0, 5).map((t, i) => ({ requestId: `${s.id}:${i}`, token: t, type: 'AvatarHeadShot', size: '48x48', format: 'png', isCircular: true })));
-        if (reqs.length) { const t = await API.post('thumbnails', '/v1/batch', reqs); for (const x of t.data || []) if (x.imageUrl) (faces[x.requestId.split(':')[0]] = faces[x.requestId.split(':')[0]] || []).push(x.imageUrl); }
-      } catch (e) { }
-      const row = s => { const full = s.playing >= s.maxPlayers; const web = `https://www.roblox.com/games/start?placeId=${d.placeId}&gameInstanceId=${s.id}`;
-        return `<li><div class="t"><b>${s.playing ?? '?'} / ${s.maxPlayers} players${full ? ' <span class="chip warn">full</span>' : ''}</b><span>${s.fps ? Math.round(s.fps) + ' FPS · ' : ''}${s.ping ? s.ping + ' ms ping · ' : ''}<span class="mono">${esc(s.id.slice(0, 8))}</span></span>${faces[s.id] ? `<span class="faces">${faces[s.id].map(u => img(u, '')).join('')}</span>` : ''}</div><a class="btn sm" href="roblox://experiences/start?placeId=${d.placeId}&gameInstanceId=${esc(s.id)}">Join</a><button class="ib" data-copy="${esc(web)}" data-msg="Join link copied" title="Copy join link" aria-label="Copy join link">⧉</button></li>`; };
-      setTimeout(() => { const b = document.getElementById('x-srvre'); if (b) b.addEventListener('click', loadServers); });
-      return section('Live servers', `${list.length}${r.nextPageCursor ? '+' : ''} servers · ${num(players)} players`, `<ul class="rows">${list.slice(0, 40).map(row).join('')}</ul><div class="btns"><button class="btn sec sm" id="x-srvre">Refresh</button></div><p class="hint">Join opens the Roblox app straight into that server. The copied link does the same from a browser.</p>`);
-    });
-    loadServers();
+    // Live servers: load, filter, sort, join
+    const srv = slot(host, 'x-servers'); let servers = [], next = '', faces = {}, order = 'most', open = false, loading = false;
+    const web = id => `https://www.roblox.com/games/start?placeId=${d.placeId}&gameInstanceId=${id}`, deep = id => `roblox://experiences/start?placeId=${d.placeId}&gameInstanceId=${encodeURIComponent(id)}`;
+    const SORTS = { most: ['Most players', (a, b) => (b.playing || 0) - (a.playing || 0)], least: ['Fewest players', (a, b) => (a.playing || 0) - (b.playing || 0)], ping: ['Lowest ping', (a, b) => (a.ping || 1e9) - (b.ping || 1e9)], fps: ['Highest FPS', (a, b) => (b.fps || 0) - (a.fps || 0)] };
+    const pickS = () => servers.filter(s => !open || s.playing < s.maxPlayers).sort(SORTS[order][1]);
+    async function loadFaces(list) {
+      const reqs = list.filter(s => !faces[s.id]).slice(0, 20).flatMap(s => (s.playerTokens || []).slice(0, 5).map((t, i) => ({ requestId: `${s.id}:${i}`, token: t, type: 'AvatarHeadShot', size: '48x48', format: 'png', isCircular: true }))); if (!reqs.length) return;
+      const t = await API.post('thumbnails', '/v1/batch', reqs); for (const x of t.data || []) if (x.imageUrl) { const k = x.requestId.split(':')[0]; (faces[k] = faces[k] || []).push(x.imageUrl); }
+    }
+    function drawServers() {
+      const xs = pickS(), shown = xs.slice(0, 40), players = servers.reduce((s, x) => s + (x.playing || 0), 0), past = More.joined(d.placeId).slice(0, 5), alive = new Set(servers.map(s => s.id));
+      const row = s => `<li><div class="t"><b>${s.playing ?? '?'} / ${s.maxPlayers} players${s.playing >= s.maxPlayers ? ' <span class="chip warn">full</span>' : ''}</b><span>${s.fps ? Math.round(s.fps) + ' FPS, ' : ''}${s.ping ? s.ping + ' ms ping, ' : ''}<span class="mono">${esc(s.id.slice(0, 8))}</span></span>${faces[s.id] ? `<span class="faces">${faces[s.id].map(u => img(u, '')).join('')}</span>` : ''}</div><a class="btn sm" data-join="${esc(s.id)}" href="${esc(deep(s.id))}">Join</a><button class="ib" data-copy="${esc(web(s.id))}" data-msg="Join link copied" title="Copy join link" aria-label="Copy join link">⧉</button></li>`;
+      srv.innerHTML = section('Live servers', `${num(servers.length)}${next ? '+' : ''} servers, ${num(players)} players`, servers.length ? `<div class="toolbar wrapl"><select class="filter" data-s-ord aria-label="Sort servers">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}"${k === order ? ' selected' : ''}>${v[0]}</option>`).join('')}</select><label class="tick"><input type="checkbox" data-s-open${open ? ' checked' : ''}> Hide full servers</label><button class="btn sec sm" data-s-small>Join the emptiest</button><button class="btn sec sm" data-s-rand>Join a random one</button></div>
+        <ul class="rows">${shown.map(row).join('') || '<li><p class="empty">Every loaded server is full.</p></li>'}</ul>${xs.length > 40 ? `<p class="hint">Showing 40 of ${num(xs.length)} loaded servers.</p>` : ''}
+        <div class="btns" style="margin-top:12px"><button class="btn sec sm" data-s-re>Refresh</button>${next ? '<button class="btn sec sm" data-s-all>Load more servers</button>' : ''}</div>${past.length ? `<h4 class="xh">Servers you joined from here</h4><ul class="rows">${past.map(p => `<li><div class="t"><b class="mono">${esc(String(p.i).slice(0, 8))}${alive.has(p.i) ? '<span class="chip ok">still running</span>' : ''}</b><span>joined ${esc(ago(p.t))}</span></div><a class="btn sec sm" data-join="${esc(p.i)}" href="${esc(deep(p.i))}">Rejoin</a></li>`).join('')}</ul>` : ''}<p class="hint">Join opens the Roblox app. Roblox doesn’t publish server regions, so they can’t be shown.</p>` : '<p class="empty">No public servers running right now.</p><div class="btns"><button class="btn sec sm" data-s-re>Refresh</button></div>');
+      bindCopy(srv); Lookups.clip(document); const on = (k, ev, fn) => { const e = srv.querySelector(`[data-s-${k}]`); if (e) e.addEventListener(ev, fn); };
+      srv.querySelectorAll('[data-join]').forEach(a => a.addEventListener('click', () => More.join(d.placeId, a.dataset.join)));
+      const jump = s => { if (!s) return UI.toast('No server with a free spot is loaded.', 'bad'); More.join(d.placeId, s.id); location.href = deep(s.id); };
+      const free = () => servers.filter(s => s.playing < s.maxPlayers);
+      on('ord', 'change', e => { order = e.target.value; drawServers(); }); on('open', 'change', e => { open = e.target.checked; drawServers(); });
+      on('small', 'click', () => jump(free().sort(SORTS.least[1])[0])); on('rand', 'click', () => { const f = free(); jump(f[Math.floor(Math.random() * f.length)]); });
+      on('re', 'click', () => getServers(true)); on('all', 'click', e => { e.target.disabled = true; e.target.textContent = 'Loading…'; getServers(false, 5); });
+    }
+    async function getServers(fresh, n = 1) {
+      if (loading) return; loading = true;
+      if (fresh) { srv.innerHTML = section('Live servers', '', '<div class="sk" style="height:90px"></div>'); servers = []; next = ''; }
+      let err = null;
+      try { do { const r = await API.get('games', `/v1/games/${d.placeId}/servers/0?limit=100&sortOrder=Desc&excludeFullGames=false${next ? '&cursor=' + encodeURIComponent(next) : ''}`, { fresh }); const has = new Set(servers.map(s => s.id)); servers = servers.concat((r.data || []).filter(s => !has.has(s.id))); next = r.nextPageCursor || ''; } while (--n && next && srv.isConnected); } catch (e) { err = e; }
+      loading = false; if (!srv.isConnected) return;
+      if (err && !servers.length) { srv.innerHTML = section('Live servers', '', (/disabled|refused|not allowed/i.test(err.message) ? '<p class="note">The public proxies are blocking Roblox’s server list right now, so it can’t be shown here. A proxy of your own (Settings) can still load it.</p>' : errBox(err)) + `<div class="btns" style="margin-top:12px"><button class="btn sec sm" data-s-re>Try again</button><a class="btn sec sm" href="https://www.roblox.com/games/${d.placeId}#!/game-instances" target="_blank" rel="noopener">See servers on Roblox</a></div>`); srv.querySelector('button').addEventListener('click', () => getServers(true)); return; }
+      if (err) UI.toast(err.message, 'bad'); drawServers(); try { await loadFaces(pickS().slice(0, 40)); if (srv.isConnected) drawServers(); } catch (e) { }
+    }
+    getServers(true);
     // More details
     fill(slot(document.getElementById('platex') || host, 'x-details'), async () => {
       const [dev, prod, recs] = await Promise.all([
@@ -248,6 +265,7 @@ const Extras = (() => {
   // Items
   // =====================================================================
   function item(host, d) {
+    const hook = document.createElement('div'); hook.className = 'morehost'; queueMicrotask(() => { host.append(hook); try { More.item(hook, d, { slot, fill }); } catch (e) { console.warn(e); } });
     if (d.kind === 'asset') {
       if (d.limited || d.limitedU || d.collectible) fill(slot(host, 'x-owners'), async () => {
         const r = await API.get('inventory', `/v2/assets/${d.id}/owners?limit=50&sortOrder=Desc`);
@@ -282,6 +300,7 @@ const Extras = (() => {
   // Communities
   // =====================================================================
   function group(host, d) {
+    const hook = document.createElement('div'); hook.className = 'morehost'; queueMicrotask(() => { host.append(hook); try { More.group(hook, d, { slot, fill }); } catch (e) { console.warn(e); } });
     fill(slot(host, 'x-rel'), async () => {
       const [al, en] = await Promise.all(['allies', 'enemies'].map(t => API.opt(API.get('groups', `/v1/groups/${d.id}/relationships/${t}?model.startRowIndex=0&model.maxRows=50`))));
       const A = API.isErr(al) ? [] : al.relatedGroups || [], E = API.isErr(en) ? [] : en.relatedGroups || [];

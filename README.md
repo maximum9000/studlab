@@ -19,6 +19,15 @@ Type or paste a username, ID or any Roblox link into the search bar. You can als
 
 Every lookup can be pinned to the home page, exported as JSON, or opened on Roblox. Recent lookups are listed on the home page too.
 
+### Explore
+
+- **Charts:** every chart Roblox publishes, by device and country, with filters for name, genre and maturity, a "hidden gems" list (at least 90% liked, fewer than 3,000 playing), and a random pick.
+- **Catalog search:** category, type, price range, creator, limited only, and off-sale items.
+- **Compare:** two accounts side by side, with shared communities, favorites and worn items.
+- **Trade calculator:** both sides of a trade by recent average price, with Robux counted after the 30% fee and a warning when an item's average looks inflated.
+- **Robux calculator:** price to earnings and back, and Developer Exchange estimates.
+- **Roblox status:** service health, current versions, and the newest builds.
+
 ### Tools
 
 - **Union converter:** turns PartOperationAsset (SolidModel) files back into UnionOperations. It reads the size exactly from the mesh, carries over collision data, can save the source parts, packs many unions into one model, and can convert a whole folder at once. Everything happens in your browser.
@@ -31,10 +40,11 @@ Every lookup can be pinned to the home page, exported as JSON, or opened on Robl
 Lookups load the main page first, then fill in more sections on their own.
 
 - **Banned accounts:** Roblox hides their profile page, but Studlab still shows the experiences they made, every favorite, what they last wore, communities and items for sale, with a note about what's left. An account that still follows people is flagged as possibly deactivated by its owner. Erased accounts show their name when Roblox still has it.
-- **Profiles:** online status (and which experience, when public), social links, verified badge, limited items with total RAP, an inventory browser by item type, and bundles owned. Usernames are matched exactly when possible.
-- **Experiences:** social links (Discord, YouTube, X, Twitch, TikTok, Roblox communities and more, found in the description; with Open Cloud, the official links for experiences you manage), a live server browser (players, FPS, ping, one-click Join), archived status, paid access, private servers, copylock status with a link to the place downloader, and similar experiences.
-- **Items:** bundles the item is part of, owners of limited items when Roblox shows them (it now hides most owners from visitors who aren't signed in), and a "Download & inspect" button.
-- **Communities:** allies and enemies.
+- **Every lookup:** a private note, and what changed since you last looked (both saved only in your browser).
+- **Profiles:** creator stats, chat color, official community badges, outfit contents, the price of the avatar, a "do they own it?" check, community filters, online status (and which experience, when public), social links, verified badge, limited items with total RAP, an inventory browser by item type, and bundles owned. Usernames are matched exactly when possible.
+- **Experiences:** social links (Discord, YouTube, X, Twitch, TikTok, Roblox communities and more, found in the description; with Open Cloud, the official links for experiences you manage), events, maturity rating, trailers and image descriptions, a live server browser (when your proxy allows it; sort by players, ping or FPS, hide full servers, join the emptiest or a random one, rejoin recent ones), archived status, paid access, private servers, copylock status with a link to the place downloader, and similar experiences.
+- **Items:** price history by period with daily sales, resale attributes, more from the creator, "does someone own this?", bundles the item is part of, owners of limited items when Roblox shows them (it now hides most owners from visitors who aren't signed in), and a "Download & inspect" button.
+- **Communities:** creation date, past names, items for sale, allies and enemies, and members by role, marking accounts that wear an identical avatar.
 
 With Open Cloud connected, lookups also show what your key can see:
 - **Profiles:** ID/age check status, Premium, language and badges. The ID/age check needs a key with the `user.advanced:read` permission, and Roblox may only share it for some accounts. Roblox doesn't publish whether someone completed the facial age check.
@@ -76,13 +86,13 @@ Browsers block websites from calling Open Cloud directly, so Studlab talks to it
 
 The key stays in your browser tab unless you tick "Remember on this device". If you'd rather keep it off the browser entirely, add it to the worker as the secret `ROBLOX_API_KEY` together with a password secret `RELAY_TOKEN`, and enter only the password in Studlab. The relay only answers `https://maximum9000.github.io`; to use it from another address, set the worker variable `ALLOWED_ORIGINS` (comma-separated).
 
-### Themes
+### Appearance
 
-Day (white and stone grey), Night, Classic 2016, Blueprint and Null. Studlab starts with Day or Night to match your device; pick another from the header or Settings.
+34 color themes and 10 designs (Bricks, Flat, Soft, Glass, Pop art, Pixel, Old desktop, Terminal, Notebook, Poster) in any combination. You can also change the accent, font, corners, spacing, page width, navigation (top or side bar), where the summary sits, the background (patterns or your own picture) and falling effects, make your own theme, follow your device's light or dark mode, and share a look as a short theme code. Streamer mode blurs names, IDs and avatars.
 
 ### Getting around
 
-Tools live in four areas, each with its own brick color: Look up, Files, Inspect and Open Cloud. Press `/` (or Ctrl+K) anywhere to look something up or jump to a tool.
+Tools live in five areas, each with its own brick color: Look up, Explore, Files, Inspect and Open Cloud. Press `/` (or Ctrl+K) anywhere to look something up or jump to a tool.
 
 ## How live data works
 
@@ -137,6 +147,7 @@ The whole site is one file, `index.html`, built from `src/`. To change something
 
 ## Credits
 
+- RoValra features that need your Roblox sign-in (friend lists and mutual friends, trades, transactions, spending totals, private servers, privacy settings, avatar editing, badge dates) or RoValra's own server (server regions and uptime, update history, bot data, profile effects) are not in Studlab. A website can't do them safely; use RoValra itself for those.
 - Many lookups are inspired by features of [RoValra](https://github.com/NotValra/RoValra) by Valra, rebuilt from scratch for the open web. Studlab is not affiliated with RoValra and doesn't use its API.
 - Live data comes from Roblox's public web APIs via RoProxy and RoTunnel.
 - The asset inspector and the 3D and animation viewers are inspired by the cache viewer of [Fleasion](https://github.com/fleasion/fleasion), rebuilt for files you open yourself. Studlab doesn't intercept, modify or inject anything into the Roblox client.

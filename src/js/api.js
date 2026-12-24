@@ -35,9 +35,9 @@ const API = (() => {
     throw last || new ApiError('No proxy available.', 'network');
   }
 
-  async function get(sub, path) {
+  async function get(sub, path, o = {}) {
     const key = sub + path;
-    if (cache.has(key)) return cache.get(key);
+    if (!o.fresh && cache.has(key)) return cache.get(key);
     const p = (async () => {
       let last = null;
       const list = bases();
@@ -47,7 +47,7 @@ const API = (() => {
           let r, text;
           try { r = await fetch(base(sub) + path); text = await r.text(); }
           catch (e) { last = new ApiError('The proxy could not be reached. Check your connection, or switch proxy in Settings.', 'network'); break; }
-          const looksJson = /^\s*[{[n]/.test(text);
+          const looksJson = /^\s*([{[]|null|true|false|\d)/.test(text);
           if (r.ok && looksJson) { try { return JSON.parse(text); } catch (e) { last = new ApiError('Bad reply from the proxy.', 'bad'); break; } }
           if (r.status === 429) { last = new ApiError('Roblox is rate-limiting this proxy right now. Try again in a minute.', 'rate', 429); if (!attempt && lastProxy) { await sleep(900); continue; } break; }
           if (!looksJson) { last = new ApiError('The proxy refused this request.', 'blocked', r.status); break; }
@@ -92,6 +92,7 @@ const API = (() => {
       asset: q => `/v1/assets?assetIds=${q}&size=${size || '150x150'}&format=Png`,
       game: q => `/v1/games/icons?universeIds=${q}&size=${size || '150x150'}&format=Png`,
       group: q => `/v1/groups/icons?groupIds=${q}&size=${size || '150x150'}&format=Png`,
+      place: q => `/v1/places/gameicons?placeIds=${q}&size=${size || '150x150'}&format=Png`,
       pass: q => `/v1/game-passes?gamePassIds=${q}&size=${size || '150x150'}&format=Png`,
       badge: q => `/v1/badges/icons?badgeIds=${q}&size=${size || '150x150'}&format=Png`,
       bundle: q => `/v1/bundles/thumbnails?bundleIds=${q}&size=${size || '150x150'}&format=Png`,
@@ -309,6 +310,7 @@ const API = (() => {
       r.badges = bs;
     }
     r.places = isErr(places) ? places.__error : places.map(p => ({ id: p.id, name: p.name, root: p.isRootPlace, created: p.created, updated: p.updated }));
+    if (!isErr(places)) { const ic = await thumbs('place', r.places.map(p => p.id)); r.places.forEach(p => { p.icon = ic[p.id]; }); }
     return r;
   }
 
@@ -333,7 +335,8 @@ const API = (() => {
     const id = found.assetId;
     const [cat, resale, img] = await Promise.all([
       opt(get('catalog', `/v1/catalog/items/${id}/details?itemType=Asset`)),
-      e.IsLimited || e.IsLimitedUnique || e.CollectibleItemId ? opt(get('economy', `/v1/assets/${id}/resale-data`)) : Promise.resolve(null),
+      // The per-collectible endpoint is current; the old per-asset one stopped updating in January 2025, so it is only a fallback.
+      e.CollectibleItemId ? opt(get('apis', `/marketplace-sales/v1/item/${e.CollectibleItemId}/resale-data`)) : e.IsLimited || e.IsLimitedUnique ? opt(get('economy', `/v1/assets/${id}/resale-data`)) : Promise.resolve(null),
       thumbs('asset', [id], '420x420'),
     ]);
     const c = isErr(cat) ? {} : cat;
@@ -343,9 +346,9 @@ const API = (() => {
       price: e.PriceInRobux, forSale: e.IsForSale, limited: e.IsLimited, limitedU: e.IsLimitedUnique, collectible: !!e.CollectibleItemId,
       created: e.Created, updated: e.Updated, sales: e.Sales, remaining: e.Remaining,
       favorites: c.favoriteCount, lowest: c.lowestResalePrice || c.lowestPrice || (e.CollectiblesItemDetails || {}).CollectibleLowestResalePrice, quantity: c.totalQuantity,
-      restrictions: c.itemRestrictions || [], image: img[id],
+      restrictions: c.itemRestrictions || [], image: img[id], saleWhere: ({ ShopAndAllExperiences: 'In the marketplace and in experiences', ShopOnly: 'Only in the marketplace', ExperiencesDevApiOnly: 'Only inside certain experiences', MyExperiencesOnly: 'Only in the creator’s experiences' })[c.saleLocationType] || '',
     };
-    if (resale && !isErr(resale)) r.resale = { rap: resale.recentAveragePrice, original: resale.originalPrice, sales: resale.sales, stock: resale.assetStock, remaining: resale.numberRemaining, prices: (resale.priceDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse(), volume: (resale.volumeDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse() };
+    if (resale && !isErr(resale)) r.resale = { rap: resale.recentAveragePrice, original: resale.originalPrice || e.PriceInRobux || null, sales: resale.sales, stock: resale.assetStock, remaining: resale.numberRemaining, prices: (resale.priceDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse(), volume: (resale.volumeDataPoints || []).map(p => ({ t: Date.parse(p.date), v: p.value })).reverse() };
     else if (resale && isErr(resale) && resale.__error.kind !== 'notfound') r.resale = resale.__error;
     return r;
   }
@@ -412,5 +415,5 @@ const API = (() => {
     return out;
   }
 
-  return { get, send, post, opt, isErr, pages, thumbs, universeOf, parseLink, extractAll, findUser, profile, findGame, game, findItem, item, findGroup, group, ping, setProxy, proxyMode: () => ({ mode, custom }), ApiError, ASSET_TYPES };
+  return { liveGames, get, send, post, opt, isErr, pages, thumbs, universeOf, parseLink, extractAll, findUser, profile, findGame, game, findItem, item, findGroup, group, ping, setProxy, proxyMode: () => ({ mode, custom }), ApiError, ASSET_TYPES };
 })();
