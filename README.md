@@ -30,6 +30,7 @@ Every lookup can be pinned to the home page, exported as JSON, or opened on Robl
 
 Lookups load the main page first, then fill in more sections on their own.
 
+- **Banned accounts:** Roblox hides their profile page, but Studlab still shows the experiences they made, every favorite, what they last wore, communities and items for sale, with a note about what's left. An account that still follows people is flagged as possibly deactivated by its owner. Erased accounts show their name when Roblox still has it.
 - **Profiles:** online status (and which experience, when public), social links, verified badge, limited items with total RAP, an inventory browser by item type, and bundles owned. Usernames are matched exactly when possible.
 - **Experiences:** social links (Discord, YouTube, X, Twitch, TikTok, Roblox communities and more, found in the description; with Open Cloud, the official links for experiences you manage), a live server browser (players, FPS, ping, one-click Join), archived status, paid access, private servers, copylock status with a link to the place downloader, and similar experiences.
 - **Items:** bundles the item is part of, owners of limited items when Roblox shows them (it now hides most owners from visitors who aren't signed in), and a "Download & inspect" button.
@@ -77,7 +78,11 @@ The key stays in your browser tab unless you tick "Remember on this device". If 
 
 ### Themes
 
-**Hub Dark**, **Hub Light**, **Classic 2016**, **Blueprint** and **Null**. Pick one from the menu in the top-right corner or in Settings.
+Day (white and stone grey), Night, Classic 2016, Blueprint and Null. Studlab starts with Day or Night to match your device; pick another from the header or Settings.
+
+### Getting around
+
+Tools live in four areas, each with its own brick color: Look up, Files, Inspect and Open Cloud. Press `/` (or Ctrl+K) anywhere to look something up or jump to a tool.
 
 ## How live data works
 
@@ -128,7 +133,7 @@ The tool's output is byte-identical to the website's for the same settings.
 
 ## Running or hosting it yourself
 
-The whole site is one file, `index.html`: styles and code are bundled inside it. `relay/worker.js` is only needed on Cloudflare, for Open Cloud. Put it on any static host (GitHub Pages, Cloudflare Pages, Netlify), or serve it locally with `python -m http.server`. Opening `index.html` directly works for the tools, but live lookups need it served over http(s).
+The whole site is one file, `index.html`, built from `src/`. To change something, edit the files in `src/` and run `python build.py`. `relay/worker.js` is only needed on Cloudflare, for Open Cloud.
 
 ## Credits
 
