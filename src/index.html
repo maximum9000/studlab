@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en" data-skin="day">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studlab</title>
+<meta name="description" content="Studlab: a free toolbench for Roblox. Look up profiles, experiences, items and communities, open asset files, and run your experience through Open Cloud.">
+<script>try{const m={'hub-dark':'night','hub-light':'day'};let s=localStorage.getItem('studlab-skin');s=m[s]||s;document.documentElement.dataset.skin=s||(matchMedia('(prefers-color-scheme: dark)').matches?'night':'day')}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&family=Martian+Mono:wght@400;600&family=Source+Sans+3:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="css/studlab.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230d69ac' d='M5 8h8v4H5zM19 8h8v4h-8zM2 12h28v15H2z'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#view">Skip to content</a>
+<header class="top">
+  <div class="bar">
+    <a class="brand" href="#home" aria-label="Studlab home"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M5 7h8v4H5zM19 7h8v4h-8zM2 11h28v16H2z"/></svg><b>Studlab</b></a>
+    <nav class="areas" id="areas" aria-label="Tool areas"></nav>
+    <form class="cmd" id="cmd" role="search" autocomplete="off">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="cmdq" type="search" placeholder="Look up or jump to a tool" aria-label="Look up anything on Roblox, or jump to a tool" role="combobox" aria-expanded="false" aria-controls="cmdlist" aria-autocomplete="list">
+      <kbd>/</kbd>
+      <div class="cmdlist" id="cmdlist" role="listbox" aria-label="Suggestions"></div>
+    </form>
+    <div class="tright">
+      <a class="ib" href="https://github.com/maximum9000/studlab" target="_blank" rel="noopener" aria-label="Studlab on GitHub" title="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg></a>
+      <button class="ib" id="themebtn" aria-haspopup="true" aria-expanded="false" title="Theme"><i id="themesw"></i><span class="vis" id="themename">Theme</span></button>
+      <a class="ib" href="#settings" id="setbtn" aria-label="Settings" title="Settings"></a>
+      <div class="menu" id="thememenu" role="menu" aria-label="Theme"></div>
+    </div>
+  </div>
+</header>
+<nav class="abar" id="sub" aria-label="Tools in this area"></nav>
+<main id="view" tabindex="-1"></main>
+<nav class="dock" id="dock" aria-label="Tool areas"></nav>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="veil" id="veil"><b>Drop to add</b></div>
+<script src="js/vendor/fzstd.js"></script>
+<script src="js/rbxm.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/lookups.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/cloudspec.js"></script>
+<script src="js/relaysrc.js"></script>
+<script src="js/rbxdom.js"></script>
+<script src="js/mesh.js"></script>
+<script src="js/viewer3d.js"></script>
+<script src="js/anim.js"></script>
+<script src="js/inspect.js"></script>
+<script src="js/cloud.js"></script>
+<script src="js/places.js"></script>
+<script src="js/extras.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
